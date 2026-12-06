@@ -49,8 +49,9 @@ builder.Services.AddScoped<IReportExporter, HtmlReportExporter>();
 // Google Search Console API Client & Scheduled Background Automation
 builder.Services.AddHttpClient<IGscApiClient, GoogleSearchConsoleApiClient>(client =>
 {
-    client.Timeout = TimeSpan.FromSeconds(25);
-}).ConfigurePrimaryHttpMessageHandler(sp =>
+    client.Timeout = TimeSpan.FromSeconds(15);
+}).SetHandlerLifetime(TimeSpan.FromMinutes(15))
+.ConfigurePrimaryHttpMessageHandler(sp =>
 {
     var config = sp.GetRequiredService<IConfiguration>();
     var logger = sp.GetRequiredService<ILogger<GoogleSearchConsoleApiClient>>();

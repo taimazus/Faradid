@@ -23,13 +23,18 @@ public sealed class GoogleSearchConsoleApiClient : IGscApiClient
     private readonly ILogger<GoogleSearchConsoleApiClient> _logger;
     private readonly IGscDataParser _presetParser;
     private readonly string _snapshotDir;
-    private readonly SemaphoreSlim _tokenLock = new(1, 1);
+    private static readonly SemaphoreSlim _tokenLock = new(1, 1);
+    private static readonly SemaphoreSlim _sitesLock = new(1, 1);
 
-    private string? _cachedAccessToken;
-    private DateTime _tokenExpiresUtc = DateTime.MinValue;
-    private List<(string SiteUrl, string PermissionLevel)>? _cachedSites;
-    private DateTime _sitesCacheExpiresUtc = DateTime.MinValue;
+    private static string? _cachedAccessToken;
+    private static DateTime _tokenExpiresUtc = DateTime.MinValue;
+    private static List<(string SiteUrl, string PermissionLevel)>? _cachedSites;
+    private static DateTime _sitesCacheExpiresUtc = DateTime.MinValue;
+    private static DateTime _oauthCooldownUntilUtc = DateTime.MinValue;
+    private static string _lastGlobalAuthError = string.Empty;
+
     private string _lastDiagnostic = string.Empty;
+    private bool _verifiedOnInstance;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -92,6 +97,7 @@ public sealed class GoogleSearchConsoleApiClient : IGscApiClient
             if (!string.IsNullOrWhiteSpace(resolved))
             {
                 _lastDiagnostic = $"متصل به سرچ کنسول گوگل ({resolved})";
+                _verifiedOnInstance = true;
                 return true;
             }
 
@@ -100,22 +106,28 @@ public sealed class GoogleSearchConsoleApiClient : IGscApiClient
             if (FindLatestRealSnapshot(cleanDomain, out var snapPath))
             {
                 _lastDiagnostic = $"متصل از طریق اسنپ‌شات واقعی همگام‌سازی‌شده ({Path.GetFileName(snapPath)})";
+                _verifiedOnInstance = true;
                 return true;
             }
 
+            _verifiedOnInstance = true;
             return false;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Error verifying GSC site access for {SiteUrl}", siteUrl);
             _lastDiagnostic = $"خطا در بررسی دسترسی سرچ کنسول: {ex.Message}";
+            _verifiedOnInstance = true;
             return false;
         }
     }
 
     public async Task<string> GetDiagnosticStatusAsync(string siteUrl, CancellationToken ct = default)
     {
-        await VerifySiteAccessAsync(siteUrl, ct);
+        if (!_verifiedOnInstance)
+        {
+            await VerifySiteAccessAsync(siteUrl, ct);
+        }
         return string.IsNullOrWhiteSpace(_lastDiagnostic)
             ? "در انتظار بررسی دسترسی در Google Search Console"
             : _lastDiagnostic;
@@ -553,35 +565,48 @@ public sealed class GoogleSearchConsoleApiClient : IGscApiClient
             return _cachedSites;
         }
 
-        using var req = new HttpRequestMessage(HttpMethod.Get, "https://www.googleapis.com/webmasters/v3/sites");
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        using var resp = await _http.SendAsync(req, ct);
-        if (!resp.IsSuccessStatusCode)
+        await _sitesLock.WaitAsync(ct);
+        try
         {
-            _logger.LogWarning("Failed listing GSC sites: HTTP {Status}", resp.StatusCode);
-            return new List<(string, string)>();
-        }
-
-        var json = await resp.Content.ReadAsStringAsync(ct);
-        using var doc = JsonDocument.Parse(json);
-        var list = new List<(string SiteUrl, string PermissionLevel)>();
-
-        if (doc.RootElement.TryGetProperty("siteEntry", out var entries) && entries.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var e in entries.EnumerateArray())
+            if (_cachedSites != null && DateTime.UtcNow < _sitesCacheExpiresUtc)
             {
-                var siteUrl = e.TryGetProperty("siteUrl", out var su) ? su.GetString() : null;
-                var perm = e.TryGetProperty("permissionLevel", out var pl) ? pl.GetString() : null;
-                if (!string.IsNullOrWhiteSpace(siteUrl))
+                return _cachedSites;
+            }
+
+            using var req = new HttpRequestMessage(HttpMethod.Get, "https://www.googleapis.com/webmasters/v3/sites");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var resp = await _http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Failed listing GSC sites: HTTP {Status}", resp.StatusCode);
+                return new List<(string, string)>();
+            }
+
+            var json = await resp.Content.ReadAsStringAsync(ct);
+            using var doc = JsonDocument.Parse(json);
+            var list = new List<(string SiteUrl, string PermissionLevel)>();
+
+            if (doc.RootElement.TryGetProperty("siteEntry", out var entries) && entries.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var e in entries.EnumerateArray())
                 {
-                    list.Add((siteUrl, perm ?? string.Empty));
+                    var siteUrl = e.TryGetProperty("siteUrl", out var su) ? su.GetString() : null;
+                    var perm = e.TryGetProperty("permissionLevel", out var pl) ? pl.GetString() : null;
+                    if (!string.IsNullOrWhiteSpace(siteUrl))
+                    {
+                        list.Add((siteUrl, perm ?? string.Empty));
+                    }
                 }
             }
-        }
 
-        _cachedSites = list;
-        _sitesCacheExpiresUtc = DateTime.UtcNow.AddMinutes(10);
-        return list;
+            _cachedSites = list;
+            _sitesCacheExpiresUtc = DateTime.UtcNow.AddMinutes(10);
+            return list;
+        }
+        finally
+        {
+            _sitesLock.Release();
+        }
     }
 
     private async Task<string?> GetAccessTokenAsync(CancellationToken ct)
@@ -591,12 +616,24 @@ public sealed class GoogleSearchConsoleApiClient : IGscApiClient
             return _cachedAccessToken;
         }
 
+        if (DateTime.UtcNow < _oauthCooldownUntilUtc)
+        {
+            _lastDiagnostic = _lastGlobalAuthError;
+            return null;
+        }
+
         await _tokenLock.WaitAsync(ct);
         try
         {
             if (!string.IsNullOrWhiteSpace(_cachedAccessToken) && DateTime.UtcNow < _tokenExpiresUtc)
             {
                 return _cachedAccessToken;
+            }
+
+            if (DateTime.UtcNow < _oauthCooldownUntilUtc)
+            {
+                _lastDiagnostic = _lastGlobalAuthError;
+                return null;
             }
 
             var keyPath = ResolveCredentialsPath();
@@ -650,7 +687,9 @@ public sealed class GoogleSearchConsoleApiClient : IGscApiClient
             {
                 var err = await resp.Content.ReadAsStringAsync(ct);
                 _logger.LogError("Google OAuth token exchange failed HTTP {Status}: {Body}", resp.StatusCode, err);
-                _lastDiagnostic = $"خطای احراز هویت گوگل (HTTP {(int)resp.StatusCode}).";
+                _lastGlobalAuthError = $"خطای احراز هویت گوگل (HTTP {(int)resp.StatusCode}).";
+                _lastDiagnostic = _lastGlobalAuthError;
+                _oauthCooldownUntilUtc = DateTime.UtcNow.AddSeconds(30);
                 return null;
             }
 
@@ -661,6 +700,7 @@ public sealed class GoogleSearchConsoleApiClient : IGscApiClient
                 var expiresIn = tokenDoc.RootElement.TryGetProperty("expires_in", out var ex) ? ex.GetInt32() : 3600;
                 _cachedAccessToken = at.GetString();
                 _tokenExpiresUtc = DateTime.UtcNow.AddSeconds(Math.Max(60, expiresIn - 120));
+                _oauthCooldownUntilUtc = DateTime.MinValue;
                 return _cachedAccessToken;
             }
 
@@ -669,7 +709,9 @@ public sealed class GoogleSearchConsoleApiClient : IGscApiClient
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed obtaining Google OAuth2 access token from Service Account.");
-            _lastDiagnostic = $"عدم دسترسی سرور به oauth2.googleapis.com ({ex.Message}). در صورت نیاز پروکسی خروجی را تنظیم کنید.";
+            _lastGlobalAuthError = $"عدم دسترسی سرور به oauth2.googleapis.com ({ex.Message}). در صورت نیاز پروکسی خروجی را تنظیم کنید.";
+            _lastDiagnostic = _lastGlobalAuthError;
+            _oauthCooldownUntilUtc = DateTime.UtcNow.AddSeconds(30);
             return null;
         }
         finally
