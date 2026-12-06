@@ -69,6 +69,9 @@ public sealed class ScheduledReportBackgroundService : BackgroundService, ISched
         var localRankTracker = scope.ServiceProvider.GetRequiredService<ILocalRankTrackerService>();
         var crawler = scope.ServiceProvider.GetRequiredService<ISiteCrawlerService>();
         var alarmEngine = scope.ServiceProvider.GetRequiredService<ISeoAlarmEngine>();
+        var compAnalyzer = scope.ServiceProvider.GetService<ICompetitorAnalyzerService>();
+        var pageSpeedService = scope.ServiceProvider.GetService<IPageSpeedService>();
+        var notifier = scope.ServiceProvider.GetService<INotificationService>();
 
         var projects = await repo.GetAllProjectsAsync(ct);
         int generatedCount = 0;
@@ -109,7 +112,16 @@ public sealed class ScheduledReportBackgroundService : BackgroundService, ISched
 
                     var localRanks = await localRankTracker.RefreshLocalRanksAsync(project, ct);
                     var comparative = comparativeEngine.ComputeComparison(currentGsc, previousGsc);
-                    var competitors = competitorEngine.Benchmark(project, currentGsc, Array.Empty<CompetitorProfile>());
+                    var measuredCompetitors = compAnalyzer != null && ((project.CompetitorDomains?.Count ?? 0) > 0 || !string.IsNullOrWhiteSpace(project.Notes))
+                        ? await compAnalyzer.AnalyzeCompetitorsAsync(project, ct)
+                        : new System.Collections.Generic.List<CompetitorProfile>();
+                    var competitors = competitorEngine.Benchmark(project, currentGsc, measuredCompetitors);
+                    PageSpeedSummary? pageSpeed = null;
+                    if (pageSpeedService != null)
+                    {
+                        try { pageSpeed = await pageSpeedService.AnalyzeDomainAsync(project.Domain, ct); }
+                        catch (Exception psEx) { _logger.LogWarning(psEx, "Scheduled PageSpeed skipped for {Domain}", project.Domain); }
+                    }
                     var aiReport = await aiCopilot.GenerateInsightsAsync(project, currentGsc, comparative, competitors, codeAudit, ct);
 
                     var masterReport = new FaradidMasterReport
@@ -124,6 +136,7 @@ public sealed class ScheduledReportBackgroundService : BackgroundService, ISched
                         CodeAudit = codeAudit,
                         CrawlResult = crawlResult,
                         LocalRanks = localRanks,
+                        PageSpeed = pageSpeed,
                         Competitors = competitors,
                         AiSynthesis = aiReport
                     };
@@ -136,7 +149,15 @@ public sealed class ScheduledReportBackgroundService : BackgroundService, ISched
                     masterReport.ExportPath = exportFile;
 
                     await repo.SaveReportAsync(masterReport, ct);
-                    await alarmEngine.EvaluateAlarmsAsync(project, currentGsc, previousGsc, codeAudit, ct);
+                    var newAlarms = await alarmEngine.EvaluateAlarmsAsync(project, currentGsc, previousGsc, codeAudit, ct);
+                    if (notifier != null)
+                    {
+                        await notifier.NotifyScheduledReportAsync(masterReport, ct);
+                        if (newAlarms.Count > 0)
+                        {
+                            await notifier.NotifyCriticalAlarmsAsync(project, newAlarms, ct);
+                        }
+                    }
                     generatedCount++;
                     _logger.LogInformation("Scheduled report generated successfully for {Domain}. ReportId: {ReportId}", project.Domain, masterReport.ReportId);
                 }

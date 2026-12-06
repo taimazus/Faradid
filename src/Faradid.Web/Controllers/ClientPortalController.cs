@@ -50,11 +50,11 @@ public sealed class ClientPortalController : Controller
             return View("AccessDeniedPortal", project);
         }
 
-        // 2. Security Check: Allow if authenticated user has access, OR if valid secret token provided
+        // 2. Security Check: Allow if authenticated user has access, OR if valid secret token provided (constant-time)
         var isAuthenticatedStaff = User.Identity?.IsAuthenticated == true && UserAccessHelper.CanAccessProject(User, project);
-        var isValidToken = !string.IsNullOrWhiteSpace(token) && 
-                           !string.IsNullOrWhiteSpace(project.ClientPortalToken) && 
-                           string.Equals(token.Trim(), project.ClientPortalToken.Trim(), StringComparison.OrdinalIgnoreCase);
+        var isValidToken = !string.IsNullOrWhiteSpace(token) &&
+                           !string.IsNullOrWhiteSpace(project.ClientPortalToken) &&
+                           LocalAuthVerifier.ConstantTimeEquals(token.Trim().ToLowerInvariant(), project.ClientPortalToken.Trim().ToLowerInvariant());
 
         if (!isAuthenticatedStaff && !isValidToken)
         {
@@ -65,7 +65,7 @@ public sealed class ClientPortalController : Controller
         var reports = await _repo.GetReportsByProjectIdAsync(id);
         var latestReport = reports.OrderByDescending(r => r.GeneratedAtUtc).FirstOrDefault();
 
-        var localRanks = await _localRankTracker.GetOrUpdateLocalRanksAsync(project);
+        var localRanks = await _localRankTracker.GetLocalRanksAsync(id) ?? latestReport?.LocalRanks;
         var crawlResult = await _crawler.GetLatestCrawlResultAsync(id);
         var alarms = await _alarmEngine.GetAlarmsByProjectAsync(id);
 

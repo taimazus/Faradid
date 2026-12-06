@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Faradid.Core.Interfaces;
@@ -63,13 +66,115 @@ public sealed class FaradidAiCopilot : IAiCopilotService
         CompetitorBenchmarkReport competitors,
         CodebaseAuditResult? auditResult)
     {
-        return $"تحلیل استراتژیک برای سایت {project.Domain} ({project.Industry})، کلیک‌ها: {currentGsc.TotalClicks}، ایمپرشن: {currentGsc.TotalImpressions}، نمره فنی: {auditResult?.TechnicalHealthScore ?? 85}";
+        var topQueries = string.Join("، ", currentGsc.TopQueries.Take(8).Select(q => $"{q.Key} (کلیک {q.Clicks}، ایمپرشن {q.Impressions}، رتبه {q.Position:0.1})"));
+        var compList = competitors.Competitors.Count > 0
+            ? string.Join("، ", competitors.Competitors.Select(c => $"{c.Domain} (امتیاز فنی {c.TechnicalScore ?? c.DomainAuthority})"))
+            : "ثبت‌نشده";
+
+        return $@"تو استراتژیست ارشد سئو سامانه فرادید هستی. بر اساس داده‌های واقعی زیر یک JSON معتبر با ساختار دقیق زیر برگردان (بدون توضیح اضافی و به زبان فارسی حرفه‌ای):
+{{
+  ""executiveSummary"": ""خلاصه مدیریتی ۳ پاراگرافی"",
+  ""deepDiveAnalysis"": ""تحلیل فنی و سئویی عمیق"",
+  ""tacticalRoadmap"": ""نقشه راه ۹۰ روزه در ۳ فاز"",
+  ""editorialCalendar"": [
+    {{ ""order"": 1, ""title"": ""..."", ""targetKeyword"": ""..."", ""userSearchIntent"": ""..."", ""targetWordCount"": 2400, ""priorityScore"": 95, ""strategicReasoning"": ""..."", ""contentPillars"": [""...""] }}
+  ] (دقیقاً ۴ مقاله پیشنهادی)
+}}
+مشخصات پروژه: نام={project.Name}، دامنه={project.Domain}، صنعت={project.Industry}
+داده‌های سرچ کنسول: کلیک={currentGsc.TotalClicks}، ایمپرشن={currentGsc.TotalImpressions}، CTR={currentGsc.AverageCtr * 100:0.2}%، رتبه میانگین={currentGsc.AveragePosition:0.1}، منبع زنده={currentGsc.IsLiveData}
+کوئری‌های برتر: {(string.IsNullOrWhiteSpace(topQueries) ? "ندارد" : topQueries)}
+رقبا: {compList}
+نمره سلامت فنی: {(auditResult?.TechnicalHealthScore.ToString() ?? "نامشخص")}";
     }
 
     private async Task<AiStrategicReport?> CallGeminiOrOpenAiAsync(string apiKey, string prompt, CancellationToken ct)
     {
-        await Task.CompletedTask;
-        return null;
+        var provider = (_configuration?["AI:Provider"] ?? (apiKey.StartsWith("AIza", StringComparison.Ordinal) ? "Gemini" : "OpenAI")).Trim();
+        string? rawText;
+
+        if (provider.Equals("Gemini", StringComparison.OrdinalIgnoreCase))
+        {
+            var model = _configuration?["AI:Model"] ?? "gemini-2.5-flash";
+            var endpoint = $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent?key={Uri.EscapeDataString(apiKey.Trim())}";
+            var payload = JsonSerializer.Serialize(new
+            {
+                contents = new[] { new { parts = new[] { new { text = prompt } } } },
+                generationConfig = new { temperature = 0.4, responseMimeType = "application/json" }
+            });
+
+            using var resp = await _httpClient.PostAsync(endpoint, new StringContent(payload, Encoding.UTF8, "application/json"), ct);
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Gemini API returned HTTP {Status}: {Body}", resp.StatusCode, body);
+                return null;
+            }
+
+            using var doc = JsonDocument.Parse(body);
+            rawText = doc.RootElement
+                .GetProperty("candidates")[0]
+                .GetProperty("content")
+                .GetProperty("parts")[0]
+                .GetProperty("text")
+                .GetString();
+        }
+        else
+        {
+            var model = _configuration?["AI:Model"] ?? "gpt-4o-mini";
+            var endpoint = _configuration?["AI:EndpointUrl"] ?? "https://api.openai.com/v1/chat/completions";
+            using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+            var payload = JsonSerializer.Serialize(new
+            {
+                model,
+                temperature = 0.4,
+                response_format = new { type = "json_object" },
+                messages = new[]
+                {
+                    new { role = "system", content = "Respond strictly with valid JSON matching the requested schema." },
+                    new { role = "user", content = prompt }
+                }
+            });
+            req.Content = new StringContent(payload, Encoding.UTF8, "application/json");
+
+            using var resp = await _httpClient.SendAsync(req, ct);
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("OpenAI-compatible API returned HTTP {Status}: {Body}", resp.StatusCode, body);
+                return null;
+            }
+
+            using var doc = JsonDocument.Parse(body);
+            rawText = doc.RootElement
+                .GetProperty("choices")[0]
+                .GetProperty("message")
+                .GetProperty("content")
+                .GetString();
+        }
+
+        if (string.IsNullOrWhiteSpace(rawText)) return null;
+
+        var cleaned = rawText.Trim();
+        if (cleaned.StartsWith("```"))
+        {
+            var firstNewline = cleaned.IndexOf('\n');
+            if (firstNewline >= 0) cleaned = cleaned[(firstNewline + 1)..];
+            if (cleaned.EndsWith("```")) cleaned = cleaned[..^3];
+            cleaned = cleaned.Trim();
+        }
+
+        var parsed = JsonSerializer.Deserialize<AiStrategicReport>(cleaned, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true
+        });
+
+        if (parsed == null || string.IsNullOrWhiteSpace(parsed.ExecutiveSummary))
+        {
+            return null;
+        }
+
+        return parsed;
     }
 
     private static AiStrategicReport GenerateDeterministicExpertReport(

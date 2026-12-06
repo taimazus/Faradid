@@ -36,7 +36,7 @@ public sealed class ReportController : Controller
         var isValidToken = !string.IsNullOrWhiteSpace(token) &&
                            !string.IsNullOrWhiteSpace(report.Project.ClientPortalToken) &&
                            report.Project.IsClientPortalEnabled &&
-                           string.Equals(token.Trim(), report.Project.ClientPortalToken.Trim(), StringComparison.OrdinalIgnoreCase);
+                           LocalAuthVerifier.ConstantTimeEquals(token.Trim().ToLowerInvariant(), report.Project.ClientPortalToken.Trim().ToLowerInvariant());
 
         if (!isStaff && !isValidToken)
         {
@@ -84,7 +84,7 @@ public sealed class ReportController : Controller
         var isValidToken = !string.IsNullOrWhiteSpace(token) &&
                            !string.IsNullOrWhiteSpace(report.Project.ClientPortalToken) &&
                            report.Project.IsClientPortalEnabled &&
-                           string.Equals(token.Trim(), report.Project.ClientPortalToken.Trim(), StringComparison.OrdinalIgnoreCase);
+                           LocalAuthVerifier.ConstantTimeEquals(token.Trim().ToLowerInvariant(), report.Project.ClientPortalToken.Trim().ToLowerInvariant());
 
         if (!isStaff && !isValidToken)
         {

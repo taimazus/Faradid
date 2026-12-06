@@ -17,6 +17,12 @@ public sealed class CompetitorProfile
     public string Strengths { get; set; } = string.Empty;
     public string Weaknesses { get; set; } = string.Empty;
     public ThreatLevel ThreatLevel { get; set; } = ThreatLevel.Moderate;
+    public bool IsLiveMeasured { get; set; }
+    public long? ResponseTimeMs { get; set; }
+    public double? TechnicalScore { get; set; }
+    public bool HasSchema { get; set; }
+    public bool HasHttps { get; set; }
+    public string PageTitle { get; set; } = string.Empty;
 }
 
 public sealed class CompetitorComparisonAxis

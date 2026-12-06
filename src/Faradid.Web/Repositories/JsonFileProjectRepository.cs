@@ -22,6 +22,7 @@ public sealed class JsonFileProjectRepository : IProjectRepository
     private readonly string _reportsDirectory;
     private readonly ILogger<JsonFileProjectRepository> _logger;
     private readonly SemaphoreSlim _lock = new(1, 1);
+    private readonly SemaphoreSlim _reportLock = new(1, 1);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -47,7 +48,6 @@ public sealed class JsonFileProjectRepository : IProjectRepository
         }
 
         InitializeSeedProjects();
-        InitializeSeedReports();
     }
 
     private void InitializeSeedProjects()
@@ -112,74 +112,7 @@ public sealed class JsonFileProjectRepository : IProjectRepository
         }
     }
 
-    private void InitializeSeedReports()
-    {
-        try
-        {
-            var existingFiles = Directory.GetFiles(_reportsDirectory, "*.json");
-            if (existingFiles.Length > 0) return;
-
-            var projects = GetInitialProjectList();
-            var gscParser = new GscDataParser();
-            var compEngine = new ComparativeAnalyticsEngine();
-            var compBench = new CompetitorBenchmarkingEngine();
-            var copilot = new FaradidAiCopilot();
-
-            foreach (var proj in projects)
-            {
-                var currentGsc = gscParser.CreatePresetData(proj.Domain, "دوره ۲۸ روزه اخیر", 28);
-                var prevGsc = gscParser.CreatePresetData(proj.Domain, "دوره مشابه پیشین", 28);
-                var comparative = compEngine.ComputeComparison(currentGsc, prevGsc);
-                var competitors = compBench.Benchmark(proj, currentGsc, Array.Empty<CompetitorProfile>());
-                
-                // Pre-generate standard code audit items
-                var audit = new CodebaseAuditResult
-                {
-                    ProjectId = proj.Id,
-                    AnalyzedPath = proj.LocalSourcePath ?? string.Empty,
-                    TotalRulesEvaluated = 7,
-                    PassedChecksCount = 6,
-                    IssuesCount = 1,
-                    CriticalIssuesCount = 0,
-                    TechnicalHealthScore = 92,
-                    Items = new List<CodebaseAuditItem>
-                    {
-                        new() { Category = "IIS / Web.config", RuleName = "پیکربندی خطاهای سفارشی HTTP (Custom Errors)", Severity = AuditSeverity.High, Passed = true, Description = "تنظیمات اختصاصی صفحات ۴۰۴ و ۵۰۰ رعایت شده است.", Recommendation = "تداوم مانیتورینگ لاگ‌های IIS." },
-                        new() { Category = "امنیت و ریدایرکت", RuleName = "ریدایرکت ۳۰۱ اجباری به HTTPS", Severity = AuditSeverity.High, Passed = true, Description = "قانون URL Rewrite با کد ۳۰۱ فعال است.", Recommendation = "اطمینان از فعال بودن HSTS." },
-                        new() { Category = "بهینه‌سازی موبایل", RuleName = "تگ متای Viewport در لایوت", Severity = AuditSeverity.Critical, Passed = true, Description = "واکنش‌گرایی در کلیه دستگاه‌ها برقرار است.", Recommendation = "حفظ ساختار ریسپانسیو." },
-                        new() { Category = "تگ‌های کانونیکال", RuleName = "لینک کانونیکال یکتا", Severity = AuditSeverity.High, Passed = true, Description = "تگ کانونیکال جهت جلوگیری از محتوای تکراری تزریق شده است.", Recommendation = "بررسی پارامترهای فیلتر در URL." },
-                        new() { Category = "اسکیما و میکرودیتا", RuleName = "اسکیمای JSON-LD سازمانی", Severity = AuditSeverity.Medium, Passed = true, Description = "اسکریپت‌های سازمان و وب‌سایت در هدر مستقر هستند.", Recommendation = "افزودن اسکیمای FAQ به صفحات خدمات." },
-                        new() { Category = "خزنده‌ها و ربات‌ها", RuleName = "فایل robots.txt و نقشه سایت", Severity = AuditSeverity.Medium, Passed = true, Description = "دستور Sitemap در انتهای robots.txt ثبت شده است.", Recommendation = "به‌روزرسانی پویای نقشه سایت." },
-                        new() { Category = "کش مرورگر", RuleName = "تنظیم هدر Cache-Control فایل‌های استاتیک", Severity = AuditSeverity.Low, Passed = false, Description = "کش ۳۰ روزه برای برخی از وب‌فونت‌ها صراحتاً در هدر تعیین نشده است.", Recommendation = "افزودن تگ clientCache در web.config." }
-                    }
-                };
-
-                var aiReport = copilot.GenerateInsightsAsync(proj, currentGsc, comparative, competitors, audit).GetAwaiter().GetResult();
-
-                var masterReport = new FaradidMasterReport
-                {
-                    ReportId = Guid.NewGuid(),
-                    Project = proj,
-                    ActivePersona = PersonaView.Executive,
-                    GeneratedAtUtc = DateTime.UtcNow.AddHours(-1),
-                    CurrentPeriod = currentGsc,
-                    PreviousPeriod = prevGsc,
-                    Comparative = comparative,
-                    CodeAudit = audit,
-                    Competitors = competitors,
-                    AiSynthesis = aiReport,
-                    ExportPath = Path.Combine(proj.TargetReportPath ?? "App_Data/exports", $"Faradid-Report-{proj.Domain}.html")
-                };
-
-                var reportFile = Path.Combine(_reportsDirectory, $"{masterReport.ReportId}.json");
-                File.WriteAllText(reportFile, JsonSerializer.Serialize(masterReport, JsonOptions));
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to initialize seed reports in {Path}", _reportsDirectory);
-        }
-    }
+    // Fake/preset report seeding intentionally removed to guarantee 100% authentic reports only.
 
     private static List<ProjectProfile> GetInitialProjectList()
     {
@@ -370,42 +303,66 @@ public sealed class JsonFileProjectRepository : IProjectRepository
 
     public async Task SaveReportAsync(FaradidMasterReport report, CancellationToken ct = default)
     {
-        var file = Path.Combine(_reportsDirectory, $"{report.ReportId}.json");
-        var json = JsonSerializer.Serialize(report, JsonOptions);
-        await File.WriteAllTextAsync(file, json, ct);
+        await _reportLock.WaitAsync(ct);
+        try
+        {
+            var file = Path.Combine(_reportsDirectory, $"{report.ReportId}.json");
+            var json = JsonSerializer.Serialize(report, JsonOptions);
+            await File.WriteAllTextAsync(file, json, ct);
+        }
+        finally
+        {
+            _reportLock.Release();
+        }
     }
 
     public async Task<FaradidMasterReport?> GetReportByIdAsync(Guid reportId, CancellationToken ct = default)
     {
-        var file = Path.Combine(_reportsDirectory, $"{reportId}.json");
-        if (!File.Exists(file)) return null;
+        await _reportLock.WaitAsync(ct);
+        try
+        {
+            var file = Path.Combine(_reportsDirectory, $"{reportId}.json");
+            if (!File.Exists(file)) return null;
 
-        var json = await File.ReadAllTextAsync(file, ct);
-        return JsonSerializer.Deserialize<FaradidMasterReport>(json, JsonOptions);
+            var json = await File.ReadAllTextAsync(file, ct);
+            return JsonSerializer.Deserialize<FaradidMasterReport>(json, JsonOptions);
+        }
+        finally
+        {
+            _reportLock.Release();
+        }
     }
 
-    public Task<IReadOnlyList<FaradidMasterReport>> GetReportsByProjectIdAsync(Guid projectId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<FaradidMasterReport>> GetReportsByProjectIdAsync(Guid projectId, CancellationToken ct = default)
     {
-        var list = new List<FaradidMasterReport>();
-        var files = Directory.GetFiles(_reportsDirectory, "*.json");
-
-        foreach (var f in files)
+        await _reportLock.WaitAsync(ct);
+        try
         {
-            try
+            var list = new List<FaradidMasterReport>();
+            var files = Directory.GetFiles(_reportsDirectory, "*.json");
+
+            foreach (var f in files)
             {
-                var json = File.ReadAllText(f);
-                var r = JsonSerializer.Deserialize<FaradidMasterReport>(json, JsonOptions);
-                if (r != null && r.Project?.Id == projectId)
+                try
                 {
-                    list.Add(r);
+                    var json = await File.ReadAllTextAsync(f, ct);
+                    var r = JsonSerializer.Deserialize<FaradidMasterReport>(json, JsonOptions);
+                    if (r != null && r.Project?.Id == projectId)
+                    {
+                        list.Add(r);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to parse report file {File}", f);
                 }
             }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to parse report file {File}", f);
-            }
-        }
 
-        return Task.FromResult<IReadOnlyList<FaradidMasterReport>>(list.OrderByDescending(r => r.GeneratedAtUtc).ToList());
+            return list.OrderByDescending(r => r.GeneratedAtUtc).ToList();
+        }
+        finally
+        {
+            _reportLock.Release();
+        }
     }
 }

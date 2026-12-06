@@ -1604,6 +1604,7 @@
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body p-4">
+                @Html.AntiForgeryToken()
                 <div id="modalLoadingState" class="text-center py-5">
                     <div class="spinner-border text-primary" style="width: 3.5rem; height: 3.5rem;" role="status">
                         <span class="visually-hidden">Loading...</span>
@@ -1893,6 +1894,10 @@
             const formData = new FormData();
             formData.append('projectId', projectId);
             formData.append('articleOrder', order);
+            const afToken = document.querySelector('input[name="__RequestVerificationToken"]')?.value;
+            if (afToken) {
+                formData.append('__RequestVerificationToken', afToken);
+            }
 
             const res = await fetch('/Project/GenerateArticleDraft', {
                 method: 'POST',

@@ -31,8 +31,8 @@ public static class UserAccessHelper
         var email = user.FindFirst(ClaimTypes.Email)?.Value;
         if (!string.IsNullOrWhiteSpace(email) &&
             (email.Equals("admin@irres.ir", StringComparison.OrdinalIgnoreCase) ||
-             email.StartsWith("admin@", StringComparison.OrdinalIgnoreCase) ||
-             email.StartsWith("superadmin@", StringComparison.OrdinalIgnoreCase)))
+             email.Equals("salva@irres.ir", StringComparison.OrdinalIgnoreCase) ||
+             email.Equals("superadmin@irres.ir", StringComparison.OrdinalIgnoreCase)))
         {
             return true;
         }
@@ -40,18 +40,14 @@ public static class UserAccessHelper
         var username = user.FindFirst("Username")?.Value ?? string.Empty;
         if (username.Equals("admin", StringComparison.OrdinalIgnoreCase) ||
             username.Equals("superadmin", StringComparison.OrdinalIgnoreCase) ||
-            username.Equals("sahand", StringComparison.OrdinalIgnoreCase) ||
-            username.Contains("admin", StringComparison.OrdinalIgnoreCase))
+            username.Equals("sahand", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
         var name = user.Identity.Name ?? string.Empty;
         if (name.Equals("admin", StringComparison.OrdinalIgnoreCase) ||
-            name.Equals("superadmin", StringComparison.OrdinalIgnoreCase) ||
-            name.Contains("ابر مدیر", StringComparison.OrdinalIgnoreCase) ||
-            name.Contains("مدیر کل", StringComparison.OrdinalIgnoreCase) ||
-            name.Contains("مدیر سیستم", StringComparison.OrdinalIgnoreCase))
+            name.Equals("superadmin", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
@@ -82,11 +78,11 @@ public static class UserAccessHelper
             return true;
         }
 
-        // Domain prefix match (e.g. username 'yonarak' matching 'yonarak.ir')
+        // Exact domain root match (e.g. username 'yonarak' matching 'yonarak.ir' / 'yonarak.com')
         var domainRoot = project.Domain.Split('.')[0];
         if (!string.IsNullOrWhiteSpace(domainRoot) &&
-            (username.Contains(domainRoot, StringComparison.OrdinalIgnoreCase) ||
-             domainRoot.Contains(username, StringComparison.OrdinalIgnoreCase)))
+            !string.IsNullOrWhiteSpace(username) &&
+            domainRoot.Equals(username.Trim(), StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }

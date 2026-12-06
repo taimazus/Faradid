@@ -178,17 +178,19 @@ public sealed class CentralAuthClient : ICentralAuthClient
                 }
             }
 
-            // Check if user is an administrator (including superadmin from auth.irres.ir)
+            // Check if user is an administrator (only exact known identifiers or admin role claims from auth.irres.ir)
             var isSuperAdmin = username.Equals("superadmin", StringComparison.OrdinalIgnoreCase) ||
                                username.Equals("admin", StringComparison.OrdinalIgnoreCase) ||
-                               username.Contains("admin", StringComparison.OrdinalIgnoreCase) ||
-                               fullName.Contains("ابر مدیر") ||
-                               fullName.Contains("مدیر کل") ||
-                               fullName.Contains("مدیر سیستم") ||
+                               username.Equals("sahand", StringComparison.OrdinalIgnoreCase) ||
                                email.Equals("admin@irres.ir", StringComparison.OrdinalIgnoreCase) ||
-                               email.StartsWith("admin@", StringComparison.OrdinalIgnoreCase) ||
-                               email.StartsWith("superadmin@", StringComparison.OrdinalIgnoreCase) ||
-                               rolesList.Any(r => r.Contains("admin", StringComparison.OrdinalIgnoreCase) || r.Contains("مدیر"));
+                               email.Equals("salva@irres.ir", StringComparison.OrdinalIgnoreCase) ||
+                               email.Equals("superadmin@irres.ir", StringComparison.OrdinalIgnoreCase) ||
+                               rolesList.Any(r =>
+                                   r.Equals("Admin", StringComparison.OrdinalIgnoreCase) ||
+                                   r.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
+                                   r.Equals("Administrator", StringComparison.OrdinalIgnoreCase) ||
+                                   r.Equals("SeoSpecialist", StringComparison.OrdinalIgnoreCase) ||
+                                   r.Equals("IrresAdmin", StringComparison.OrdinalIgnoreCase));
 
             if (isSuperAdmin)
             {

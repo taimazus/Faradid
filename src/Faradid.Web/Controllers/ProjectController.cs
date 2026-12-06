@@ -70,7 +70,8 @@ public sealed class ProjectController : Controller
         [FromServices] ILocalRankTrackerService localRankTracker,
         [FromServices] Microsoft.Extensions.Configuration.IConfiguration config,
         string? gscCsvContent = null,
-        string? gscSourceType = null)
+        string? gscSourceType = null,
+        string? competitorDomainsText = null)
     {
         ViewBag.ServiceAccountEmail = config["GoogleSearchConsole:ServiceAccountEmail"] ?? "indexing-bot@still-manifest-501707-f2.iam.gserviceaccount.com";
 
@@ -108,6 +109,8 @@ public sealed class ProjectController : Controller
         model.ClientName = string.IsNullOrWhiteSpace(model.ClientName) ? model.Name : model.ClientName.Trim();
         model.Industry = model.Industry?.Trim() ?? string.Empty;
         model.Notes = model.Notes?.Trim() ?? string.Empty;
+        model.ContactPhone = string.IsNullOrWhiteSpace(model.ContactPhone) ? null : model.ContactPhone.Trim();
+        model.CompetitorDomains = ParseCompetitorDomains(competitorDomainsText, model.Domain);
         model.CreatedAtUtc = DateTime.UtcNow;
         model.UpdatedAtUtc = DateTime.UtcNow;
 
@@ -178,11 +181,16 @@ public sealed class ProjectController : Controller
         var reports = await _repo.GetReportsByProjectIdAsync(id);
         ViewBag.Reports = reports;
         ViewBag.IsAdmin = UserAccessHelper.IsAdmin(User);
-        ViewBag.LocalRanks = await localRankTracker.GetOrUpdateLocalRanksAsync(project);
+        ViewBag.LocalRanks = await localRankTracker.GetLocalRanksAsync(id);
         ViewBag.CrawlResult = await crawler.GetLatestCrawlResultAsync(id);
         ViewBag.ActiveAlarms = await alarmEngine.GetAlarmsByProjectAsync(id);
         ViewBag.IsGscConnected = await gscClient.VerifySiteAccessAsync(project.Domain);
         ViewBag.GscDiagnostic = await gscClient.GetDiagnosticStatusAsync(project.Domain);
+        ViewBag.PageSpeed = HttpContext?.RequestServices.GetService<IPageSpeedService>() is { } ps
+            ? await ps.GetCachedAsync(project.Domain)
+            : reports.FirstOrDefault(r => r.PageSpeed != null)?.PageSpeed;
+        ViewBag.UrlInspection = await ReadCachedUrlInspectionAsync(id)
+            ?? reports.FirstOrDefault(r => r.HomeUrlInspection != null)?.HomeUrlInspection;
         ViewBag.ServiceAccountEmail = config["GoogleSearchConsole:ServiceAccountEmail"] ?? "indexing-bot@still-manifest-501707-f2.iam.gserviceaccount.com";
 
         return View(project);
@@ -327,8 +335,53 @@ public sealed class ProjectController : Controller
         // 4. Compute comparative metrics & VPN/Crisis anomalies
         var comparative = _comparativeEngine.ComputeComparison(currentGsc, previousGsc);
 
-        // 5. Benchmark competitors
-        var competitors = _competitorEngine.Benchmark(project, currentGsc, Array.Empty<CompetitorProfile>());
+        // 5. Benchmark competitors (live-crawled when real competitor domains exist)
+        var measuredCompetitors = new List<CompetitorProfile>();
+        var compAnalyzer = HttpContext?.RequestServices.GetService<ICompetitorAnalyzerService>();
+        if (compAnalyzer != null && ((project.CompetitorDomains?.Count ?? 0) > 0 || !string.IsNullOrWhiteSpace(project.Notes)))
+        {
+            try
+            {
+                measuredCompetitors = await compAnalyzer.AnalyzeCompetitorsAsync(project);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Live competitor crawl failed for {Domain}", project.Domain);
+            }
+        }
+        var competitors = _competitorEngine.Benchmark(project, currentGsc, measuredCompetitors);
+
+        // 5.5 Optional real PageSpeed & GSC URL Inspection (non-fatal)
+        PageSpeedSummary? pageSpeed = null;
+        var psService = HttpContext?.RequestServices.GetService<IPageSpeedService>();
+        if (psService != null)
+        {
+            try
+            {
+                pageSpeed = await psService.GetCachedAsync(project.Domain) ?? await psService.AnalyzeDomainAsync(project.Domain);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "PageSpeed analysis skipped for {Domain}", project.Domain);
+            }
+        }
+
+        UrlInspectionResult? homeInspection = null;
+        if (currentGsc.IsLiveData)
+        {
+            try
+            {
+                homeInspection = await gscClient.InspectUrlAsync(project.Domain, $"https://{project.Domain}/");
+                if (homeInspection.IsLiveData)
+                {
+                    await SaveCachedUrlInspectionAsync(project.Id, homeInspection);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "URL Inspection skipped for {Domain}", project.Domain);
+            }
+        }
 
         // 6. Generate AI Copilot strategic synthesis & 4 editorial articles
         var aiReport = await _aiCopilot.GenerateInsightsAsync(project, currentGsc, comparative, competitors, codeAudit);
@@ -346,6 +399,8 @@ public sealed class ProjectController : Controller
             CodeAudit = codeAudit,
             CrawlResult = crawlResult,
             LocalRanks = localRanks,
+            PageSpeed = pageSpeed,
+            HomeUrlInspection = homeInspection,
             Competitors = competitors,
             AiSynthesis = aiReport
         };
@@ -361,14 +416,55 @@ public sealed class ProjectController : Controller
         // 9. Save report in repository
         await _repo.SaveReportAsync(masterReport);
 
-        // 10. Evaluate SEO alarms
+        // 10. Evaluate SEO alarms and dispatch notifications if critical alarms fired
         var alarmEngine = HttpContext?.RequestServices.GetService<ISeoAlarmEngine>();
+        var notifier = HttpContext?.RequestServices.GetService<INotificationService>();
         if (alarmEngine != null)
         {
-            await alarmEngine.EvaluateAlarmsAsync(project, currentGsc, previousGsc, codeAudit);
+            var newAlarms = await alarmEngine.EvaluateAlarmsAsync(project, currentGsc, previousGsc, codeAudit);
+            if (notifier != null && newAlarms.Count > 0)
+            {
+                await notifier.NotifyCriticalAlarmsAsync(project, newAlarms);
+            }
         }
 
         return masterReport;
+    }
+
+    private static List<string> ParseCompetitorDomains(string? rawText, string ownDomain)
+    {
+        if (string.IsNullOrWhiteSpace(rawText)) return new List<string>();
+        return rawText
+            .Split(new[] { ',', '\r', '\n', ';', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(NormalizeDomain)
+            .Where(d => !string.IsNullOrWhiteSpace(d) && d.Contains('.') && !d.Equals(ownDomain, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(10)
+            .ToList();
+    }
+
+    private async Task<UrlInspectionResult?> ReadCachedUrlInspectionAsync(Guid projectId)
+    {
+        var file = Path.Combine(AppContext.BaseDirectory, "App_Data", "url_inspection", $"{projectId}.json");
+        if (!System.IO.File.Exists(file)) return null;
+        try
+        {
+            var json = await System.IO.File.ReadAllTextAsync(file);
+            return System.Text.Json.JsonSerializer.Deserialize<UrlInspectionResult>(json, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed reading cached URL inspection for project {ProjectId}", projectId);
+            return null;
+        }
+    }
+
+    private static async Task SaveCachedUrlInspectionAsync(Guid projectId, UrlInspectionResult inspection)
+    {
+        var dir = Path.Combine(AppContext.BaseDirectory, "App_Data", "url_inspection");
+        if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+        var file = Path.Combine(dir, $"{projectId}.json");
+        await System.IO.File.WriteAllTextAsync(file, System.Text.Json.JsonSerializer.Serialize(inspection, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
     }
 
     private static string NormalizeDomain(string? rawDomain)
@@ -402,12 +498,108 @@ public sealed class ProjectController : Controller
     }
 
     [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RefreshLocalRanks(Guid projectId, [FromServices] ILocalRankTrackerService localRankTracker)
+    {
+        var project = await _repo.GetProjectByIdAsync(projectId);
+        if (project == null) return NotFound();
+        if (!UserAccessHelper.CanAccessProject(User, project))
+        {
+            TempData["ErrorMessage"] = "شما مجوز به‌روزرسانی رتبه‌های این پروژه را ندارید.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        await localRankTracker.RefreshLocalRanksAsync(project);
+        TempData["SuccessMessage"] = "رتبه‌های محلی پروژه از منابع زنده به‌روزرسانی شد.";
+        return RedirectToAction(nameof(Details), new { id = projectId });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RunPageSpeed(Guid projectId, [FromServices] IPageSpeedService pageSpeedService)
+    {
+        var project = await _repo.GetProjectByIdAsync(projectId);
+        if (project == null) return NotFound();
+        if (!UserAccessHelper.CanAccessProject(User, project))
+        {
+            TempData["ErrorMessage"] = "شما مجوز بررسی سرعت این پروژه را ندارید.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        var res = await pageSpeedService.AnalyzeDomainAsync(project.Domain);
+        if (res?.Mobile?.IsLiveData == true || res?.Desktop?.IsLiveData == true)
+        {
+            TempData["SuccessMessage"] = $"سنجش واقعی Core Web Vitals انجام شد (موبایل: {res.Mobile?.PerformanceScore ?? 0}/۱۰۰، دسکتاپ: {res.Desktop?.PerformanceScore ?? 0}/۱۰۰).";
+        }
+        else
+        {
+            TempData["ErrorMessage"] = res?.Mobile?.ErrorMessage ?? res?.Desktop?.ErrorMessage ?? "دریافت اطلاعات PageSpeed Insights انجام نشد.";
+        }
+        return RedirectToAction(nameof(Details), new { id = projectId });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> InspectHomeUrl(Guid projectId, [FromServices] IGscApiClient gscClient)
+    {
+        var project = await _repo.GetProjectByIdAsync(projectId);
+        if (project == null) return NotFound();
+        if (!UserAccessHelper.CanAccessProject(User, project))
+        {
+            TempData["ErrorMessage"] = "شما مجوز بازرسی ایندکس این پروژه را ندارید.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        var inspection = await gscClient.InspectUrlAsync(project.Domain, $"https://{project.Domain}/");
+        if (inspection.IsLiveData)
+        {
+            await SaveCachedUrlInspectionAsync(projectId, inspection);
+            TempData["SuccessMessage"] = $"وضعیت ایندکس صفحه اصلی دریافت شد: {inspection.CoverageState} ({inspection.Verdict}).";
+        }
+        else
+        {
+            TempData["ErrorMessage"] = inspection.ErrorMessage ?? "بازرسی URL از سرچ کنسول انجام نشد.";
+        }
+        return RedirectToAction(nameof(Details), new { id = projectId });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdateProjectMeta(Guid projectId, string? competitorDomainsText, string? contactPhone, string? notes)
+    {
+        var project = await _repo.GetProjectByIdAsync(projectId);
+        if (project == null) return NotFound();
+        if (!UserAccessHelper.CanAccessProject(User, project))
+        {
+            TempData["ErrorMessage"] = "شما مجوز ویرایش مشخصات این پروژه را ندارید.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        project.CompetitorDomains = ParseCompetitorDomains(competitorDomainsText, project.Domain);
+        project.ContactPhone = string.IsNullOrWhiteSpace(contactPhone) ? null : contactPhone.Trim();
+        if (notes != null)
+        {
+            project.Notes = notes.Trim();
+        }
+        project.UpdatedAtUtc = DateTime.UtcNow;
+        await _repo.SaveProjectAsync(project);
+
+        TempData["SuccessMessage"] = "دامنه‌های رقیب و اطلاعات پروژه با موفقیت ذخیره شدند.";
+        return RedirectToAction(nameof(Details), new { id = projectId });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> GenerateArticleDraft(Guid projectId, int articleOrder, [FromServices] IAiArticleWriter writer)
     {
         try
         {
             var project = await _repo.GetProjectByIdAsync(projectId);
             if (project == null) return NotFound();
+            if (!UserAccessHelper.CanAccessProject(User, project))
+            {
+                return Json(new { success = false, message = "شما مجوز دسترسی به این پروژه را ندارید." });
+            }
 
             var reports = await _repo.GetReportsByProjectIdAsync(projectId);
             var latestReport = reports.OrderByDescending(r => r.GeneratedAtUtc).FirstOrDefault();
@@ -439,10 +631,24 @@ public sealed class ProjectController : Controller
     }
 
     [HttpPost]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> AcknowledgeAlarm(Guid alarmId, [FromServices] ISeoAlarmEngine alarmEngine)
     {
         try
         {
+            var active = await alarmEngine.GetAllActiveAlarmsAsync();
+            var alarm = active.FirstOrDefault(a => a.Id == alarmId);
+            if (alarm == null)
+            {
+                return Json(new { success = false, message = "هشدار یافت نشد." });
+            }
+
+            var project = await _repo.GetProjectByIdAsync(alarm.ProjectId);
+            if (project == null || !UserAccessHelper.CanAccessProject(User, project))
+            {
+                return Json(new { success = false, message = "شما مجوز تغییر وضعیت این هشدار را ندارید." });
+            }
+
             await alarmEngine.AcknowledgeAlarmAsync(alarmId);
             return Json(new { success = true });
         }
@@ -488,6 +694,11 @@ public sealed class ProjectController : Controller
         {
             var project = await _repo.GetProjectByIdAsync(projectId);
             if (project == null) return NotFound();
+            if (!UserAccessHelper.CanAccessProject(User, project))
+            {
+                TempData["ErrorMessage"] = "شما مجوز ویرایش کلیدواژه‌های این پروژه را ندارید.";
+                return RedirectToAction(nameof(Index));
+            }
 
             if (!string.IsNullOrWhiteSpace(keyword))
             {

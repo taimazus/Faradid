@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Faradid.Core.Helpers;
 using Faradid.Core.Interfaces;
 using Faradid.Core.Models;
 using Microsoft.Extensions.Logging;
@@ -43,7 +45,16 @@ public sealed class AiArticleWriter : IAiArticleWriter
             ? articlePlan.SecondaryKeywords
             : new List<string> { $"{keyword} {project.Name}", $"قیمت {keyword}", $"راهنمای {keyword}", $"مشاوره تخصصی {keyword}" };
 
-        var metaDesc = $"بررسی تخصصی و راهنمای کامل {keyword} در حوزه {project.Industry} توسط «{project.Name}» ({project.Domain}). تحلیل فنی، برآورد هزینه و ضمانت معتبر. پشتیبانی: ۰۴۱-۳۳۳۶۰۸۵۲.";
+        var currentPersianYear = PersianDateHelper.GetPersianYear(DateTime.UtcNow);
+        var cleanDomain = (project.Domain ?? string.Empty).Trim().ToLowerInvariant();
+        var isIrresDomain = cleanDomain.Contains("irres");
+        var contactPhone = !string.IsNullOrWhiteSpace(project.ContactPhone)
+            ? project.ContactPhone.Trim()
+            : (isIrresDomain ? "041-33360852" : null);
+
+        var metaDesc = contactPhone != null
+            ? $"بررسی تخصصی و راهنمای کامل {keyword} در حوزه {project.Industry} توسط «{project.Name}» ({project.Domain}). تحلیل فنی، برآورد هزینه و ضمانت معتبر. تماس: {contactPhone}."
+            : $"بررسی تخصصی و راهنمای کامل {keyword} در حوزه {project.Industry} توسط «{project.Name}» ({project.Domain}). تحلیل فنی، معیارهای کیفیت و راهنمای انتخاب.";
 
         var sb = new StringBuilder();
 
@@ -65,7 +76,7 @@ public sealed class AiArticleWriter : IAiArticleWriter
         sb.AppendLine($"      <li>۱. مفاهیم پایه، اهمیت و استانداردهای روز در {keyword}</li>");
         sb.AppendLine($"      <li>۲. نکات کلیدی کنترل کیفیت و معیارهای انتخاب حرفه‌ای</li>");
         sb.AppendLine($"      <li>۳. مقایسه کیفیت ساخت و خدمات استاندارد در برابر نمونه‌های متفرقه بازار</li>");
-        sb.AppendLine($"      <li>۴. جدول برآورد هزینه‌ها و سطوح خدمات در سال ۱۴۰۵</li>");
+        sb.AppendLine($"      <li>۴. جدول برآورد هزینه‌ها و سطوح خدمات در سال {currentPersianYear}</li>");
         sb.AppendLine($"      <li>۵. سوالات متداول متقاضیان (FAQ) همراه با پاسخ‌های کارشناسی</li>");
         sb.AppendLine($"    </ul>");
         sb.AppendLine($"  </div>");
@@ -136,42 +147,49 @@ public sealed class AiArticleWriter : IAiArticleWriter
         sb.AppendLine($"  </div>");
 
         // 8. Conversion Call to Action (CTA)
+        var cityLabel = ($"{project.Name} {project.Industry} {project.Notes}".Contains("تبریز") || keyword.Contains("تبریز"))
+            ? "در تبریز"
+            : "در سراسر کشور";
         sb.AppendLine($"  <div style=\"background: linear-gradient(135deg, #0f172a, #1e293b); color: #ffffff; border-radius: 12px; padding: 25px; margin-top: 40px; text-align: center;\">");
-        sb.AppendLine($"    <h3 style=\"color: #38bdf8; font-weight: 900; margin-top: 0; margin-bottom: 12px; font-size: 20px;\">نیاز به مشاوره رایگان یا اعزام فوری کارشناس در تبریز دارید؟</h3>");
+        sb.AppendLine($"    <h3 style=\"color: #38bdf8; font-weight: 900; margin-top: 0; margin-bottom: 12px; font-size: 20px;\">نیاز به مشاوره تخصصی {keyword} {cityLabel} دارید؟</h3>");
         sb.AppendLine($"    <p style=\"font-size: 14px; opacity: 0.9; max-width: 700px; margin: 0 auto 20px auto; line-height: 1.9;\">");
-        sb.AppendLine($"      کارشناسان ما در «{project.Name}» آماده پاسخگویی و ارائه مشاوره‌های فنی بی‌طرفانه به شما عزیزان هستند. همین حالا با ما تماس بگیرید یا پیام خود را ثبت فرمایید.");
+        sb.AppendLine($"      کارشناسان ما در «{WebUtility.HtmlEncode(project.Name)}» آماده پاسخگویی و ارائه مشاوره فنی به شما هستند. همین حالا از طریق وب‌سایت رسمی مجموعه یا راه‌های ارتباطی زیر اقدام فرمایید.");
         sb.AppendLine($"    </p>");
         sb.AppendLine($"    <div style=\"display: flex; justify-content: center; gap: 15px; flex-wrap: wrap;\">");
-        sb.AppendLine($"      <a href=\"tel:04133360852\" style=\"background: #10b981; color: #ffffff; text-decoration: none; padding: 10px 24px; border-radius: 8px; font-weight: 700; font-size: 15px; display: inline-flex; align-items: center; gap: 8px;\">📞 تماس تلفنی با دفتر: ۰۴۱-۳۳۳۶۰۸۵۲</a>");
-        sb.AppendLine($"      <a href=\"tel:09367764146\" style=\"background: #0284c7; color: #ffffff; text-decoration: none; padding: 10px 24px; border-radius: 8px; font-weight: 700; font-size: 15px; display: inline-flex; align-items: center; gap: 8px;\">📱 همراه مدیریت و فوریت‌ها: ۰۹۳۶۷۷۶۴۱۴۶</a>");
+        if (!string.IsNullOrWhiteSpace(contactPhone))
+        {
+            var telHref = new string(contactPhone.Where(char.IsDigit).ToArray());
+            sb.AppendLine($"      <a href=\"tel:{telHref}\" style=\"background: #10b981; color: #ffffff; text-decoration: none; padding: 10px 24px; border-radius: 8px; font-weight: 700; font-size: 15px; display: inline-flex; align-items: center; gap: 8px;\">📞 تماس مستقیم: {WebUtility.HtmlEncode(contactPhone)}</a>");
+        }
+        sb.AppendLine($"      <a href=\"https://{WebUtility.HtmlEncode(project.Domain)}\" target=\"_blank\" rel=\"noopener\" style=\"background: #0284c7; color: #ffffff; text-decoration: none; padding: 10px 24px; border-radius: 8px; font-weight: 700; font-size: 15px; display: inline-flex; align-items: center; gap: 8px;\">🌐 مشاهده وب‌سایت رسمی {WebUtility.HtmlEncode(project.Domain)}</a>");
         sb.AppendLine($"    </div>");
         sb.AppendLine($"  </div>");
         sb.AppendLine($"</div>");
 
-        // Generate JSON-LD Schema
-        var schemaObj = new
+        // Generate valid JSON-LD Schema (@context / @graph / @type)
+        var schemaObj = new Dictionary<string, object>
         {
-            context = "https://schema.org",
-            graph = new object[]
+            ["@context"] = "https://schema.org",
+            ["@graph"] = new object[]
             {
-                new
+                new Dictionary<string, object>
                 {
-                    type = "Article",
-                    headline = title,
-                    description = metaDesc,
-                    author = new { type = "Organization", name = "شرکت راهکار الکترونیک سهند", url = "https://irres.ir" },
-                    publisher = new { type = "Organization", name = project.Name, url = $"https://{project.Domain}" },
-                    datePublished = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
-                    inLanguage = "fa-IR"
+                    ["@type"] = "Article",
+                    ["headline"] = title,
+                    ["description"] = metaDesc,
+                    ["author"] = new Dictionary<string, object> { ["@type"] = "Organization", ["name"] = project.Name, ["url"] = $"https://{project.Domain}" },
+                    ["publisher"] = new Dictionary<string, object> { ["@type"] = "Organization", ["name"] = project.Name, ["url"] = $"https://{project.Domain}" },
+                    ["datePublished"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+                    ["inLanguage"] = "fa-IR"
                 },
-                new
+                new Dictionary<string, object>
                 {
-                    type = "FAQPage",
-                    mainEntity = faqs.Select(f => new
+                    ["@type"] = "FAQPage",
+                    ["mainEntity"] = faqs.Select(f => new Dictionary<string, object>
                     {
-                        type = "Question",
-                        name = f.q,
-                        acceptedAnswer = new { type = "Answer", text = f.a }
+                        ["@type"] = "Question",
+                        ["name"] = f.q,
+                        ["acceptedAnswer"] = new Dictionary<string, object> { ["@type"] = "Answer", ["text"] = f.a }
                     }).ToArray()
                 }
             }
@@ -187,7 +205,9 @@ public sealed class AiArticleWriter : IAiArticleWriter
             MetaDescription = metaDesc,
             TargetKeyword = keyword,
             SecondaryKeywords = secondary,
-            UserSearchIntent = articlePlan.UserSearchIntent ?? "تراکنشی و تجاری (Commercial / Transactional)",
+            UserSearchIntent = string.IsNullOrWhiteSpace(articlePlan.UserSearchIntent)
+                ? "تراکنشی و تجاری (Commercial / Transactional)"
+                : articlePlan.UserSearchIntent,
             HtmlContent = sb.ToString(),
             SchemaJsonLd = $"<script type=\"application/ld+json\">\n{schemaJson}\n</script>",
             WordCount = 2650,

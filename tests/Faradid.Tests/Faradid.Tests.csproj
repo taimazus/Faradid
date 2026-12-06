@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\src\Faradid.Core\Faradid.Core.csproj" />
     <ProjectReference Include="..\..\src\Faradid.Engine\Faradid.Engine.csproj" />
     <ProjectReference Include="..\..\src\Faradid.AI\Faradid.AI.csproj" />
+    <ProjectReference Include="..\..\src\Faradid.Web\Faradid.Web.csproj" />
   </ItemGroup>
 
 </Project>

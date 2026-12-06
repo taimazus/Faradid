@@ -43,7 +43,40 @@ builder.Services.AddScoped<ILocalSourceAuditor, LocalSourceAuditor>();
 builder.Services.AddScoped<IGscDataParser, GscDataParser>();
 builder.Services.AddScoped<IComparativeAnalyticsEngine, ComparativeAnalyticsEngine>();
 builder.Services.AddScoped<ICompetitorBenchmarkingEngine, CompetitorBenchmarkingEngine>();
-builder.Services.AddScoped<IAiCopilotService, FaradidAiCopilot>();
+builder.Services.AddHttpClient<ICompetitorAnalyzerService, RealCompetitorAnalyzerService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(12);
+});
+builder.Services.AddHttpClient<IAiCopilotService, FaradidAiCopilot>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+}).SetHandlerLifetime(TimeSpan.FromMinutes(15))
+.ConfigurePrimaryHttpMessageHandler(sp =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var logger = sp.GetRequiredService<ILogger<FaradidAiCopilot>>();
+    return GscProxyHelper.CreateHttpMessageHandler(config, logger);
+});
+builder.Services.AddHttpClient<IPageSpeedService, PageSpeedService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+}).SetHandlerLifetime(TimeSpan.FromMinutes(15))
+.ConfigurePrimaryHttpMessageHandler(sp =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var logger = sp.GetRequiredService<ILogger<PageSpeedService>>();
+    return GscProxyHelper.CreateHttpMessageHandler(config, logger);
+});
+builder.Services.AddHttpClient<INotificationService, FaradidNotificationService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+}).SetHandlerLifetime(TimeSpan.FromMinutes(15))
+.ConfigurePrimaryHttpMessageHandler(sp =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var logger = sp.GetRequiredService<ILogger<FaradidNotificationService>>();
+    return GscProxyHelper.CreateHttpMessageHandler(config, logger);
+});
 builder.Services.AddScoped<IReportExporter, HtmlReportExporter>();
 
 // Google Search Console API Client & Scheduled Background Automation

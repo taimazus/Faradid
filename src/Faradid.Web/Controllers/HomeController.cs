@@ -38,7 +38,11 @@ public sealed class HomeController : Controller
         ViewBag.TotalProjects = allProjects.Count;
         ViewBag.UserProjectsCount = userProjects.Count;
         ViewBag.IsAdmin = UserAccessHelper.IsAdmin(User);
-        var activeAlarms = alarmEngine != null ? await alarmEngine.GetAllActiveAlarmsAsync() : Array.Empty<Faradid.Core.Models.SeoAlertLog>();
+        var allowedProjectIds = userProjects.Select(p => p.Id).ToHashSet();
+        var allAlarms = alarmEngine != null ? await alarmEngine.GetAllActiveAlarmsAsync() : Array.Empty<Faradid.Core.Models.SeoAlertLog>();
+        var activeAlarms = UserAccessHelper.IsAdmin(User)
+            ? allAlarms
+            : allAlarms.Where(a => allowedProjectIds.Contains(a.ProjectId)).ToList();
         ViewBag.ActiveAlarms = activeAlarms;
         ViewBag.ActiveAlarmsCount = activeAlarms.Count;
 

@@ -240,9 +240,9 @@
                             var isAdmin = Faradid.Web.Authentication.UserAccessHelper.IsAdmin(User);
                             <div class="dropdown">
                                 <button class="btn btn-faradid-outline dropdown-toggle d-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown">
-                                    <span class="badge @(isAdmin ? "bg-danger" : "bg-info") rounded-circle" style="width: 8px; height: 8px; padding: 0;"> </span>
+                                    <span class="badge @(isAdmin ? "bg-warning" : "bg-info") rounded-circle" style="width: 8px; height: 8px; padding: 0;"> </span>
                                     <span>@User.Identity.Name</span>
-                                    <span class="badge @(isAdmin ? "bg-danger" : "bg-info text-dark")" style="font-size: 10px;">@(isAdmin ? "مدیر کل" : "کارفرما")</span>
+                                    <span class="badge @(isAdmin ? "bg-warning text-dark" : "bg-info text-dark")" style="font-size: 10px;">@(isAdmin ? "مدیر کل" : "کارفرما")</span>
                                 </button>
                                 <ul class="dropdown-menu dropdown-menu-end" style="background-color: var(--brand-card); border-color: var(--brand-border);">
                                     <li class="px-3 py-2 border-bottom border-secondary">

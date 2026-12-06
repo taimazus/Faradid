@@ -11,6 +11,8 @@ public sealed class ProjectProfile
     public string Industry { get; set; } = string.Empty;
     public string? LocalSourcePath { get; set; }
     public string? TargetReportPath { get; set; }
+    public string? ContactPhone { get; set; }
+    public List<string> CompetitorDomains { get; set; } = new();
     public string Notes { get; set; } = string.Empty;
     public string OwnerUsername { get; set; } = string.Empty;
     public string OwnerEmail { get; set; } = string.Empty;

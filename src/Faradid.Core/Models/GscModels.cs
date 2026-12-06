@@ -46,3 +46,18 @@ public sealed class GscPeriodSummary
     public List<GscDimensionAggregate> DeviceBreakdown { get; set; } = new();
     public List<GscMetricRecord> DailyMetrics { get; set; } = new();
 }
+
+public sealed class UrlInspectionResult
+{
+    public string InspectedUrl { get; set; } = string.Empty;
+    public string ResolvedPropertyUrl { get; set; } = string.Empty;
+    public string Verdict { get; set; } = string.Empty;
+    public string CoverageState { get; set; } = string.Empty;
+    public string GoogleCanonical { get; set; } = string.Empty;
+    public string UserCanonical { get; set; } = string.Empty;
+    public DateTime? LastCrawlTimeUtc { get; set; }
+    public bool IsIndexed { get; set; }
+    public bool IsLiveData { get; set; }
+    public DateTime CheckedAtUtc { get; set; } = DateTime.UtcNow;
+    public string? ErrorMessage { get; set; }
+}

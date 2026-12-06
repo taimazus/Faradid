@@ -63,6 +63,8 @@ public interface IGscApiClient
     Task<bool> VerifySiteAccessAsync(string siteUrl, CancellationToken ct = default);
     Task<bool> IsConfiguredAsync(CancellationToken ct = default);
     Task<string> GetDiagnosticStatusAsync(string siteUrl, CancellationToken ct = default) => Task.FromResult("نامشخص");
+    Task<UrlInspectionResult> InspectUrlAsync(string siteUrl, string inspectUrl, CancellationToken ct = default)
+        => Task.FromResult(new UrlInspectionResult { InspectedUrl = inspectUrl, IsLiveData = false, ErrorMessage = "پشتیبانی نشده" });
 }
 
 public interface IScheduledReportService
@@ -105,4 +107,21 @@ public interface ILocalRankTrackerService
     Task<LocalRankTrackingSummary?> GetLocalRanksAsync(Guid projectId, CancellationToken ct = default);
     Task AddCustomKeywordAsync(Guid projectId, string keyword, string city = "ایران", CancellationToken ct = default);
     Task RemoveCustomKeywordAsync(Guid projectId, string keyword, CancellationToken ct = default);
+}
+
+public interface IPageSpeedService
+{
+    Task<PageSpeedSummary?> AnalyzeDomainAsync(string domain, CancellationToken ct = default);
+    Task<PageSpeedSummary?> GetCachedAsync(string domain, CancellationToken ct = default);
+}
+
+public interface ICompetitorAnalyzerService
+{
+    Task<List<CompetitorProfile>> AnalyzeCompetitorsAsync(ProjectProfile project, CancellationToken ct = default);
+}
+
+public interface INotificationService
+{
+    Task NotifyCriticalAlarmsAsync(ProjectProfile project, IReadOnlyList<SeoAlertLog> newAlarms, CancellationToken ct = default);
+    Task NotifyScheduledReportAsync(FaradidMasterReport report, CancellationToken ct = default);
 }

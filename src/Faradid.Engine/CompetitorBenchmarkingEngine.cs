@@ -14,13 +14,13 @@ public sealed class CompetitorBenchmarkingEngine : ICompetitorBenchmarkingEngine
     {
         var compList = competitors.ToList();
 
-        // Parse user-provided competitor domains from project.Notes if no explicit CompetitorProfile list was passed
+        // Parse user-provided competitor domains from project.CompetitorDomains & project.Notes
         if (compList.Count == 0)
         {
-            compList = ExtractCompetitorsFromNotes(project);
+            compList = ExtractCompetitorsFromProject(project);
         }
 
-        // If still empty, provide clean industry defaults aligned accurately with project domain/industry
+        // Never invent fake competitor domains when none are configured.
         if (compList.Count == 0)
         {
             compList = GenerateDefaultCompetitors(project);
@@ -46,7 +46,11 @@ public sealed class CompetitorBenchmarkingEngine : ICompetitorBenchmarkingEngine
         report.OurCompositeScore = totalWeight > 0 ? Math.Round(ourTotal / totalWeight, 1) : 75;
         report.LeaderCompositeScore = totalWeight > 0 ? Math.Round(maxCompetitorTotal / totalWeight, 1) : 85;
 
-        if (report.OurCompositeScore >= report.LeaderCompositeScore)
+        if (compList.Count == 0)
+        {
+            report.MarketPositionSummary = $"برای دامنه {project.Domain} ({project.Industry}) هنوز رقیب مستقیمی ثبت نشده است. امتیاز ترکیبی داخلی بر اساس داده‌های واقعی پروژه {report.OurCompositeScore} از ۱۰۰ محاسبه شد؛ برای مقایسه واقعی با رقبا، دامنه‌های رقیب را در بخش مشخصات پروژه ثبت کنید.";
+        }
+        else if (report.OurCompositeScore >= report.LeaderCompositeScore)
         {
             report.MarketPositionSummary = $"دامنه {project.Domain} ({project.Industry}) در محورهای فنی و جستجوی ارگانیک با امتیاز ترکیبی {report.OurCompositeScore} از رقبای بررسی‌شده پیشتاز است. تمرکز بر تثبیت رتبه‌های اول در عبارات تجاری و ارتقای نرخ کلیک توصیه می‌شود.";
         }
@@ -68,33 +72,42 @@ public sealed class CompetitorBenchmarkingEngine : ICompetitorBenchmarkingEngine
         return report;
     }
 
-    private static List<CompetitorProfile> ExtractCompetitorsFromNotes(ProjectProfile project)
+    private static List<CompetitorProfile> ExtractCompetitorsFromProject(ProjectProfile project)
     {
-        if (string.IsNullOrWhiteSpace(project.Notes)) return new List<CompetitorProfile>();
-
-        // Extract domains like example.com, example.ir
-        var matches = Regex.Matches(project.Notes, @"\b([a-zA-Z0-9-]+\.(?:com|ir|net|org|co|io))\b", RegexOptions.IgnoreCase);
         var list = new List<CompetitorProfile>();
-        foreach (Match m in matches)
+        var ownDomain = (project.Domain ?? string.Empty).Trim().ToLowerInvariant();
+
+        void AddDomain(string rawDom)
         {
-            var dom = m.Groups[1].Value.ToLowerInvariant();
-            if (dom.Equals(project.Domain, StringComparison.OrdinalIgnoreCase)) continue;
-            if (list.Any(c => c.Domain.Equals(dom, StringComparison.OrdinalIgnoreCase))) continue;
+            var dom = (rawDom ?? string.Empty).Trim().ToLowerInvariant()
+                .Replace("https://", "").Replace("http://", "").TrimEnd('/').TrimStart("www.".ToCharArray());
+            if (dom.StartsWith("www.", StringComparison.OrdinalIgnoreCase)) dom = dom[4..];
+            var slash = dom.IndexOf('/');
+            if (slash >= 0) dom = dom[..slash];
+            if (string.IsNullOrWhiteSpace(dom) || !dom.Contains('.')) return;
+            if (dom.Equals(ownDomain, StringComparison.OrdinalIgnoreCase)) return;
+            if (list.Any(c => c.Domain.Equals(dom, StringComparison.OrdinalIgnoreCase))) return;
 
             list.Add(new CompetitorProfile
             {
                 ProjectId = project.Id,
                 Name = $"رقیب ثبت‌شده ({dom})",
                 Domain = dom,
-                EstimatedMonthlyVisits = dom.Contains("torob") || dom.Contains("digikala") ? 500000 : 18000,
-                EstimatedKeywordsRanked = dom.Contains("torob") ? 1200 : 140,
-                AveragePosition = 5.5,
-                DomainAuthority = dom.Contains("torob") || dom.Contains("digikala") ? 82 : 52,
-                Strengths = dom.Contains("torob") ? "پلتفرم تجمیع قیمت و اعتبار بسیار بالای دامنه در نتایج مقایسه قیمت" : "حضور فعال در نتایج جستجوی بازار هدف",
-                Weaknesses = dom.Contains("torob") ? "فاقد مشاوره تخصصی مهندسی، ضمانت تولیدکننده و محتوای فنی عمیق" : "نیازمند بهبود سئوی فنی و محتوای تخصصی",
-                ThreatLevel = dom.Contains("torob") ? ThreatLevel.High : ThreatLevel.Moderate
+                ThreatLevel = ThreatLevel.Moderate
             });
         }
+
+        if (project.CompetitorDomains != null)
+        {
+            foreach (var d in project.CompetitorDomains) AddDomain(d);
+        }
+
+        if (!string.IsNullOrWhiteSpace(project.Notes))
+        {
+            var matches = Regex.Matches(project.Notes, @"\b([a-zA-Z0-9-]+\.(?:com|ir|net|org|co|io))\b", RegexOptions.IgnoreCase);
+            foreach (Match m in matches) AddDomain(m.Groups[1].Value);
+        }
+
         return list;
     }
 
@@ -116,7 +129,8 @@ public sealed class CompetitorBenchmarkingEngine : ICompetitorBenchmarkingEngine
         };
         foreach (var c in competitors)
         {
-            axis1.CompetitorScores[c.Name] = Math.Clamp(Math.Round(c.DomainAuthority > 0 ? c.DomainAuthority * 0.95 : 70.0, 1), 45.0, 95.0);
+            var baseScore = c.IsLiveMeasured && c.TechnicalScore.HasValue ? c.TechnicalScore.Value * 0.92 : (c.DomainAuthority > 0 ? c.DomainAuthority * 0.95 : 55.0);
+            axis1.CompetitorScores[c.Name] = Math.Clamp(Math.Round(baseScore, 1), 30.0, 95.0);
         }
         axis1.GapAnalysis = $"در دوره اخیر {gsc.TotalImpressions:N0} ایمپرشن و {gsc.TotalClicks:N0} کلیک با میانگین رتبه {gsc.AveragePosition:0.1} ثبت شده است.";
         axis1.TacticalCounterAction = $"ایجاد صفحات راهنمای خرید و مقایسه فنی در حوزه «{project.Industry}» برای جذب ترافیک غیربرندی.";
@@ -132,7 +146,9 @@ public sealed class CompetitorBenchmarkingEngine : ICompetitorBenchmarkingEngine
         };
         foreach (var c in competitors)
         {
-            axis2.CompetitorScores[c.Name] = c.DomainAuthority > 0 ? c.DomainAuthority : 68.0;
+            axis2.CompetitorScores[c.Name] = c.IsLiveMeasured && c.TechnicalScore.HasValue
+                ? Math.Round(c.TechnicalScore.Value * 0.85, 1)
+                : (c.DomainAuthority > 0 ? c.DomainAuthority : 55.0);
         }
         axis2.GapAnalysis = "برخی پلتفرم‌ها و رقبای قدیمی‌تر به واسطه عمر دامنه و بک‌لینک‌های گسترده دارای اتوریتی بالاتر هستند.";
         axis2.TacticalCounterAction = "دریافت بک‌لینک‌های تخصصی از رسانه‌های صنعتی، اتحادیه‌ها و وب‌سایت‌های مرجع مرتبط.";
@@ -148,7 +164,16 @@ public sealed class CompetitorBenchmarkingEngine : ICompetitorBenchmarkingEngine
         };
         foreach (var c in competitors)
         {
-            axis3.CompetitorScores[c.Name] = 70.0;
+            if (c.IsLiveMeasured)
+            {
+                var speedBonus = c.ResponseTimeMs is > 0 and < 1200 ? 12.0 : (c.ResponseTimeMs is > 2500 ? -12.0 : 0.0);
+                var measuredAxis3 = (c.TechnicalScore ?? 55.0) + speedBonus + (c.HasHttps ? 5.0 : -10.0);
+                axis3.CompetitorScores[c.Name] = Math.Clamp(Math.Round(measuredAxis3, 1), 25.0, 98.0);
+            }
+            else
+            {
+                axis3.CompetitorScores[c.Name] = c.TechnicalScore ?? 55.0;
+            }
         }
         axis3.GapAnalysis = $"سهم ترافیک موبایل {mobileShare:0.1}٪ است؛ پایداری و سرعت نسخه موبایل مزیت کلیدی تبدیل مشتری است.";
         axis3.TacticalCounterAction = "بهینه‌سازی تصاویر، فعال‌سازی کش سمت سرور و استفاده از فرمت‌های سبک رندر.";
@@ -165,7 +190,9 @@ public sealed class CompetitorBenchmarkingEngine : ICompetitorBenchmarkingEngine
         };
         foreach (var c in competitors)
         {
-            axis4.CompetitorScores[c.Name] = 78.0;
+            axis4.CompetitorScores[c.Name] = c.IsLiveMeasured
+                ? Math.Clamp(Math.Round((c.TechnicalScore ?? 50.0) + (string.IsNullOrWhiteSpace(c.PageTitle) ? -10.0 : 8.0), 1), 30.0, 96.0)
+                : (c.TechnicalScore ?? 55.0);
         }
         axis4.GapAnalysis = $"تعداد {gsc.TopQueries.Count} کوئری برتر فعال شناسایی شده؛ پوشش عبارات مقایسه‌ای و فنی جای رشد قابل توجهی دارد.";
         axis4.TacticalCounterAction = "تدوین مقالات فنی عمیق و صفحات مشخصات کامل محصولات/خدمات برای تسخیر عبارات دم‌دراز.";
@@ -182,7 +209,9 @@ public sealed class CompetitorBenchmarkingEngine : ICompetitorBenchmarkingEngine
         };
         foreach (var c in competitors)
         {
-            axis5.CompetitorScores[c.Name] = 72.0;
+            axis5.CompetitorScores[c.Name] = c.IsLiveMeasured
+                ? Math.Clamp(Math.Round((c.Domain.EndsWith(".ir") ? 72.0 : 60.0) + (c.HasSchema ? 10.0 : 0.0), 1), 35.0, 95.0)
+                : (c.TechnicalScore ?? 55.0);
         }
         axis5.GapAnalysis = $"سهم جستجوی مستقیم داخلی (IRN) معادل {iranShare:0.1}٪ ثبت شده است.";
         axis5.TacticalCounterAction = "تقویت سیگنال‌های جغرافیایی، تکمیل پروفایل Google Maps و دریافت نظرات مشتریان واقعی.";
@@ -199,7 +228,9 @@ public sealed class CompetitorBenchmarkingEngine : ICompetitorBenchmarkingEngine
         };
         foreach (var c in competitors)
         {
-            axis6.CompetitorScores[c.Name] = 74.0;
+            axis6.CompetitorScores[c.Name] = c.IsLiveMeasured
+                ? Math.Clamp(Math.Round((c.TechnicalScore ?? 50.0) * 0.8 + (c.HasSchema ? 16.0 : 0.0), 1), 30.0, 96.0)
+                : (c.TechnicalScore ?? 55.0);
         }
         axis6.GapAnalysis = $"نرخ کلیک میانگین فعلی {ctrPct:0.2}٪ است.";
         axis6.TacticalCounterAction = "تزریق اسکیماهای Product و FAQPage در صفحات اصلی و بازنویسی عنوان‌های جذاب با ذکر مزیت رقابتی.";
@@ -211,35 +242,5 @@ public sealed class CompetitorBenchmarkingEngine : ICompetitorBenchmarkingEngine
     private static double currentGscQueryCountScore(GscPeriodSummary gsc) => Math.Min(42.0, gsc.TopQueries.Count * 1.4);
 
     private static List<CompetitorProfile> GenerateDefaultCompetitors(ProjectProfile project)
-    {
-        var clean = project.Domain.ToLowerInvariant();
-        if (clean == "yonarak.com" || clean.EndsWith(".yonarak.com"))
-        {
-            return new List<CompetitorProfile>
-            {
-                new() { Name = "مارکت‌پلیس ترب (تجمیع قیمت)", Domain = "torob.com", EstimatedMonthlyVisits = 450000, EstimatedKeywordsRanked = 1200, AveragePosition = 4.5, DomainAuthority = 84, Strengths = "مقایسه متمرکز قیمت‌ها و اعتبار بالای دامنه", Weaknesses = "عدم تخصص تولیدی و نداشتن خدمات پس از فروش مستقیم", ThreatLevel = ThreatLevel.High },
-                new() { Name = "تامین‌کنندگان تجهیزات تعمیرگاهی خودرو", Domain = "auto-tools-market.ir", EstimatedMonthlyVisits = 16000, EstimatedKeywordsRanked = 180, AveragePosition = 7.2, DomainAuthority = 56, Strengths = "تنوع ابزارهای وارداتی عمومی", Weaknesses = "فقدان ساخت تخصصی دستگاه دیسک تراش و گارانتی کارخانه", ThreatLevel = ThreatLevel.Moderate }
-            };
-        }
-        if (clean.Contains("yonarak"))
-        {
-            return new List<CompetitorProfile>
-            {
-                new() { Name = "مراکز خدمات CNC و ماشین‌کاری صنعتی", Domain = "cnc-machining-hub.ir", EstimatedMonthlyVisits = 11000, EstimatedKeywordsRanked = 110, AveragePosition = 6.8, DomainAuthority = 52, Strengths = "تنوع سفارشات ماشین‌کاری", Weaknesses = "محتوای محدود برای خدمات اسپارک و وایرکات تخصصی", ThreatLevel = ThreatLevel.Moderate }
-            };
-        }
-        if (clean.Contains("irres"))
-        {
-            return new List<CompetitorProfile>
-            {
-                new() { Name = "سامانه‌های اتوماسیون سازمانی کشور", Domain = "enterprise-sys.ir", EstimatedMonthlyVisits = 14500, DomainAuthority = 68, Strengths = "حضور در پروژه‌های کشوری", Weaknesses = "معماری سنگین و زمان لود بالا", ThreatLevel = ThreatLevel.Moderate }
-            };
-        }
-
-        var industryLabel = !string.IsNullOrWhiteSpace(project.Industry) ? project.Industry : "صنعت مرتبط";
-        return new List<CompetitorProfile>
-        {
-            new() { Name = $"رقیب شاخص حوزه {industryLabel}", Domain = "market-leader-peer.ir", EstimatedMonthlyVisits = 20000, EstimatedKeywordsRanked = 150, AveragePosition = 6.0, DomainAuthority = 68, Strengths = "تنوع صفحات فرود و سابقه دامنه", Weaknesses = "ضعف در بهینه‌سازی سرعت موبایل و اسکیماهای مدرن", ThreatLevel = ThreatLevel.Moderate }
-        };
-    }
+        => new List<CompetitorProfile>();
 }
