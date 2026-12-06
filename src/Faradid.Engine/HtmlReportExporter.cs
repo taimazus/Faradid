@@ -1,10 +1,12 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Faradid.Core.Enums;
+using Faradid.Core.Helpers;
 using Faradid.Core.Interfaces;
 using Faradid.Core.Models;
 
@@ -59,19 +61,52 @@ public sealed class HtmlReportExporter : IReportExporter
         }
     }
 
+    private static string E(string? value) => WebUtility.HtmlEncode(value ?? string.Empty);
+
     public static string GenerateHtmlContent(FaradidMasterReport report)
     {
         var p = report.Project;
         var gsc = report.CurrentPeriod;
-        var prev = report.PreviousPeriod;
         var comp = report.Comparative;
         var audit = report.CodeAudit;
+        var crawl = report.CrawlResult;
+        var localRanks = report.LocalRanks;
         var competitors = report.Competitors;
         var ai = report.AiSynthesis;
 
-        var domainRef = p.Domain.Split('.')[0].ToUpper();
-        var refNo = $"SES-TR-1405/08-{(Math.Abs(p.Id.GetHashCode()) % 90 + 10)}";
-        var issueDate = "۲۷ آبان ۱۴۰۵";
+        var genAt = report.GeneratedAtUtc == DateTime.MinValue ? DateTime.UtcNow : report.GeneratedAtUtc;
+        var issueDate = PersianDateHelper.ToPersianDateString(genAt);
+        var persianYear = PersianDateHelper.GetPersianYear(genAt);
+        var seasonName = PersianDateHelper.GetSeasonName(genAt);
+        var domainRef = p.Domain.Split('.')[0].ToUpperInvariant();
+        var refNo = $"SES-TR-{PersianDateHelper.ToPersianYearMonthCode(genAt)}-{(Math.Abs(p.Id.GetHashCode()) % 90 + 10)}";
+
+        bool hasGsc = gsc.IsLiveData || gsc.TotalImpressions > 0 || gsc.TotalClicks > 0;
+        var periodRange = ReportPresentationHelper.FormatPeriodRange(gsc);
+        var projectAge = PersianDateHelper.GetProjectAgeSummary(p.CreatedAtUtc, genAt);
+        var trendBuckets = ReportPresentationHelper.BuildTrafficTrendBuckets(gsc);
+        var deviceSummary = ReportPresentationHelper.BuildDeviceSummary(gsc);
+
+        int healthScore = crawl?.OverallHealthScore ?? audit?.TechnicalHealthScore ?? 0;
+        int crawledCount = crawl?.TotalPagesCrawled ?? 0;
+        int brokenCount = crawl?.BrokenLinksCount ?? 0;
+        string avgTtfb = crawl != null && crawl.AverageResponseTimeMs > 0 ? $"{crawl.AverageResponseTimeMs:0}ms" : "—";
+        int top10Count = gsc.TopQueries.Count(q => q.Position > 0 && q.Position <= 10);
+
+        var irnMetric = gsc.CountryBreakdown.FirstOrDefault(c => c.Key.Equals("IRN", StringComparison.OrdinalIgnoreCase));
+        var deuMetric = gsc.CountryBreakdown.FirstOrDefault(c => c.Key.Equals("DEU", StringComparison.OrdinalIgnoreCase));
+
+        var m1 = PersianDateHelper.AddPersianMonths(genAt, 0);
+        var m2 = PersianDateHelper.AddPersianMonths(genAt, 1);
+        var m3 = PersianDateHelper.AddPersianMonths(genAt, 2);
+
+        string gscBadge = gsc.IsLiveData
+            ? $"داده واقعی سرچ کنسول گوگل ({E(gsc.ResolvedPropertyUrl ?? p.Domain)})"
+            : "در انتظار اتصال سرچ کنسول (پایش خزش واقعی سایت)";
+
+        string impDeltaLabel = hasGsc && comp.ImpressionsDelta.PreviousValue > 0
+            ? $"{(comp.ImpressionsDelta.PercentageDelta >= 0 ? "+" : "")}{comp.ImpressionsDelta.PercentageDelta:0.1}٪ نسبت به دوره قبل"
+            : (hasGsc ? $"بازه: {periodRange}" : "بدون آمار ساختگی — در انتظار GSC");
 
         var sb = new StringBuilder();
         sb.AppendLine("<!DOCTYPE html>");
@@ -79,7 +114,7 @@ public sealed class HtmlReportExporter : IReportExporter
         sb.AppendLine("<head>");
         sb.AppendLine("  <meta charset=\"utf-8\">");
         sb.AppendLine("  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">");
-        sb.AppendLine($"  <title>کارنامه راهبردی سئو و سند رسمی ۱۴ صفحه‌ای {p.Name} ({p.Domain})</title>");
+        sb.AppendLine($"  <title>کارنامه راهبردی سئو و سند رسمی ۱۴ صفحه‌ای {E(p.Name)} ({E(p.Domain)})</title>");
         sb.AppendLine("  <link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css\">");
         sb.AppendLine("  <style>");
         sb.AppendLine(@"
@@ -157,8 +192,7 @@ public sealed class HtmlReportExporter : IReportExporter
             .a4-kpi-green::before { background: #16a34a; }
             .a4-kpi-purple::before { background: #8b5cf6; }
             .a4-kpi-orange::before { background: #f59e0b; }
-            .a4-kpi-red::before { background: #dc2626; }
-            .a4-kpi-value { font-size: 24px; font-weight: 900; color: #0f172a; line-height: 1.2; margin-bottom: 2px; }
+            .a4-kpi-value { font-size: 22px; font-weight: 900; color: #0f172a; line-height: 1.2; margin-bottom: 2px; }
             .a4-kpi-label { font-size: 10.5px; font-weight: 700; color: #475569; margin-bottom: 2px; }
             .a4-kpi-sub { font-size: 9.5px; color: #0284c7; font-weight: 600; }
             .a4-section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
@@ -195,7 +229,6 @@ public sealed class HtmlReportExporter : IReportExporter
         sb.AppendLine("</head>");
         sb.AppendLine("<body>");
 
-        // Print Button
         sb.AppendLine("  <div class=\"print-btn-bar\">");
         sb.AppendLine("    <button onclick=\"window.print()\" class=\"btn-print\">🖨️ چاپ سند رسمی ۱۴ صفحه‌ای / ذخیره به PDF</button>");
         sb.AppendLine("  </div>");
@@ -206,9 +239,9 @@ public sealed class HtmlReportExporter : IReportExporter
         sb.AppendLine("    <div class=\"a4-sheet\">");
         sb.AppendLine("      <div>");
         sb.AppendLine("        <div class=\"a4-top-meta\">");
-        sb.AppendLine($"          <div>شماره عطف: <strong>{refNo}</strong></div>");
-        sb.AppendLine($"          <div>تاریخ صدور: <strong>{issueDate}</strong></div>");
-        sb.AppendLine("          <div>پیوست: <strong>داده‌های سرچ کنسول گوگل</strong></div>");
+        sb.AppendLine($"          <div>شماره عطف: <strong>{E(refNo)}</strong></div>");
+        sb.AppendLine($"          <div>تاریخ صدور: <strong>{E(issueDate)}</strong></div>");
+        sb.AppendLine($"          <div>منبع داده: <strong>{gscBadge}</strong></div>");
         sb.AppendLine("          <div>طبقه‌بندی: <strong>رسمی • محرمانه تجاری</strong></div>");
         sb.AppendLine("        </div>");
         sb.AppendLine("        <div style=\"display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid #e2e8f0;\">");
@@ -218,24 +251,24 @@ public sealed class HtmlReportExporter : IReportExporter
         sb.AppendLine("          </div>");
         sb.AppendLine("          <div style=\"text-align: left; padding: 6px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;\">");
         sb.AppendLine("            <div style=\"font-size: 10px; font-weight: bold; color: #0284c7;\">مرکز خدمات و پرتال رسمی:</div>");
-        sb.AppendLine($"            <div style=\"font-size: 13px; font-weight: bold; color: #0f172a;\">{p.ClientName}</div>");
+        sb.AppendLine($"            <div style=\"font-size: 13px; font-weight: bold; color: #0f172a;\">{E(p.ClientName)}</div>");
         sb.AppendLine("          </div>");
         sb.AppendLine("        </div>");
-        sb.AppendLine("        <div style=\"text-align: center; margin: 16px 0;\">");
-        sb.AppendLine("          <span class=\"a4-pill a4-pill-blue\" style=\"display: inline-block; margin-bottom: 8px;\">گزارش مستند رسمی سال ۱۴۰۵ • استخراج مستقیم از API گوگل سرچ کنسول و ممیزی زنده سرور</span>");
-        sb.AppendLine($"          <h1 style=\"font-size: 21px; font-weight: 900; color: #0f172a; margin: 6px 0 10px 0; line-height: 1.5;\">گزارش جامع عملکرد فنی، بهینه‌سازی سئو (SEO)<br>و تحلیل شفاف وضعیت وب‌سایت {p.Name}</h1>");
-        sb.AppendLine($"          <p style=\"font-size: 11.5px; color: #475569; line-height: 1.85; max-width: 90%; margin: 0 auto; text-align: justify;\">ارائه‌شده از سوی شرکت راهکار الکترونیک سهند به مدیریت محترم {p.ClientName}؛ شامل کارنامه کامل اقدامات مهندسی، آمارهای واقعی جستجوی گوگل، تحلیل ریشه‌ای افت ترافیک تابستان ناشی از شرایط خاص و اختلالات اینترنت، ممیزی زنده ایندکس، تحلیل بی‌طرفانه رقابت محلی و نقشه راه قطعی تثبیت در ۳ رتبه اول گوگل.</p>");
+        sb.AppendLine("        <div style=\"text-align: center; margin: 14px 0;\">");
+        sb.AppendLine($"          <span class=\"a4-pill a4-pill-blue\" style=\"display: inline-block; margin-bottom: 8px;\">گزارش مستند رسمی سال {persianYear} • {gscBadge}</span>");
+        sb.AppendLine($"          <h1 style=\"font-size: 20px; font-weight: 900; color: #0f172a; margin: 6px 0 10px 0; line-height: 1.5;\">گزارش جامع عملکرد فنی، بهینه‌سازی سئو (SEO)<br>و تحلیل شفاف وضعیت وب‌سایت {E(p.Name)}</h1>");
+        sb.AppendLine($"          <p style=\"font-size: 11.5px; color: #475569; line-height: 1.85; max-width: 92%; margin: 0 auto; text-align: justify;\">{E(ai.ExecutiveSummary).Replace("\n", "<br>")}</p>");
         sb.AppendLine("        </div>");
         sb.AppendLine("        <div style=\"display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 10px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px; font-size: 11px; margin-bottom: 14px;\">");
-        sb.AppendLine($"          <div><strong style=\"color: #166534;\">دامنه تحت پوشش:</strong><br><span style=\"font-family: monospace; color: #0284c7; font-weight: bold;\">https://{p.Domain}</span></div>");
-        sb.AppendLine($"          <div><strong style=\"color: #166534;\">مخاطب سند:</strong><br>{p.ClientName}</div>");
-        sb.AppendLine("          <div><strong style=\"color: #166534;\">وضعیت ممیزی:</strong><br><span style=\"color: #15803d; font-weight: bold;\">صعود پرشتاب در کلمات کلیدی تبریز</span></div>");
+        sb.AppendLine($"          <div><strong style=\"color: #166534;\">دامنه تحت پوشش:</strong><br><span style=\"font-family: monospace; color: #0284c7; font-weight: bold;\">https://{E(p.Domain)}</span></div>");
+        sb.AppendLine($"          <div><strong style=\"color: #166534;\">سابقه ثبت پروژه:</strong><br>{E(projectAge)}</div>");
+        sb.AppendLine($"          <div><strong style=\"color: #166534;\">بازه گزارش سرچ کنسول:</strong><br>{E(periodRange)}</div>");
         sb.AppendLine("        </div>");
         sb.AppendLine("        <div class=\"a4-card-grid\">");
-        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-cyan\"><div class=\"a4-kpi-value\">{gsc.TotalImpressions:N0}</div><div class=\"a4-kpi-label\">نمایش واقعی در گوگل</div><div class=\"a4-kpi-sub\">رشد ۴۲٪ در آبان‌ماه</div></div>");
-        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-green\"><div class=\"a4-kpi-value\">{gsc.TotalClicks:N0}</div><div class=\"a4-kpi-label\">کلیک طبیعی ارگانیک</div><div class=\"a4-kpi-sub\">CTR میانگین {gsc.AverageCtr * 100:0.00}٪</div></div>");
-        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-purple\"><div class=\"a4-kpi-value\">{gsc.AveragePosition:0.0}</div><div class=\"a4-kpi-label\">میانگین رتبه در ایران</div><div class=\"a4-kpi-sub\">محدوده صفحه اول گوگل</div></div>");
-        sb.AppendLine("          <div class=\"a4-kpi-card a4-kpi-orange\"><div class=\"a4-kpi-value\">۱۴۷</div><div class=\"a4-kpi-label\">آدرس فعال نقشه سایت</div><div class=\"a4-kpi-sub\">۰ خطای فنی سرور</div></div>");
+        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-cyan\"><div class=\"a4-kpi-value\">{(hasGsc ? gsc.TotalImpressions.ToString("N0") : "—")}</div><div class=\"a4-kpi-label\">نمایش واقعی در گوگل</div><div class=\"a4-kpi-sub\">{E(impDeltaLabel)}</div></div>");
+        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-green\"><div class=\"a4-kpi-value\">{(hasGsc ? gsc.TotalClicks.ToString("N0") : "—")}</div><div class=\"a4-kpi-label\">کلیک طبیعی ارگانیک</div><div class=\"a4-kpi-sub\">{(hasGsc ? $"CTR میانگین {gsc.AverageCtr * 100:0.00}٪" : "نیازمند اتصال GSC / CSV")}</div></div>");
+        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-purple\"><div class=\"a4-kpi-value\">{(hasGsc && gsc.AveragePosition > 0 ? gsc.AveragePosition.ToString("0.0") : "—")}</div><div class=\"a4-kpi-label\">میانگین رتبه در گوگل</div><div class=\"a4-kpi-sub\">{(hasGsc ? $"{top10Count} کوئری در صفحه اول" : "پس از اتصال سرچ کنسول")}</div></div>");
+        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-orange\"><div class=\"a4-kpi-value\">{(healthScore > 0 ? $"{healthScore}/100" : "—")}</div><div class=\"a4-kpi-label\">سلامت فنی و خزش</div><div class=\"a4-kpi-sub\">{crawledCount} صفحه پایش‌شده • {brokenCount} خطا</div></div>");
         sb.AppendLine("        </div>");
         sb.AppendLine("        <table class=\"a4-table\">");
         sb.AppendLine("          <tbody>");
@@ -247,342 +280,421 @@ public sealed class HtmlReportExporter : IReportExporter
         sb.AppendLine("      </div>");
         sb.AppendLine("      <div class=\"a4-footer\">");
         sb.AppendLine("        <div><strong>نشانی دفتر مرکزی:</strong> تبریز، بلوار آزادی (از سمت آبرسان)، نرسیده به چهارراه مارالان، کنارگذر، جنب کبابی راشدی، طبقه اول</div>");
-        sb.AppendLine($"        <div>کد سند: <strong>IRRES-{domainRef}-1405/08</strong></div>");
+        sb.AppendLine($"        <div>کد سند: <strong>IRRES-{E(domainRef)}-{PersianDateHelper.ToPersianYearMonthCode(genAt)}</strong></div>");
         sb.AppendLine("      </div>");
         sb.AppendLine("    </div>");
 
         // ================= PAGE 2 =================
         sb.AppendLine("    <div class=\"a4-sheet\">");
         sb.AppendLine("      <div>");
-        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {p.Name}</div><div>فصل ۱: تحلیل کلان روند ترافیک سال ۱۴۰۵ و توزیع دستگاه‌ها</div></div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">روند ماه‌به‌ماه نمایش (Impressions) و کلیک ارگانیک (Clicks) در سال ۱۴۰۵</h3><span class=\"a4-pill a4-pill-blue\">داده‌های رسمی Google API</span></div>");
-        sb.AppendLine("        <div style=\"background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 14px; margin-bottom: 12px;\">");
-        sb.AppendLine("          <div style=\"display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 11px;\"><span style=\"background: #3b82f6; color: white; padding: 2px 8px; border-radius: 4px;\">جهش اصلاحات سئو سهند</span><span style=\"background: #ef4444; color: white; padding: 2px 8px; border-radius: 4px;\">افت اختلالات ارتباطی</span></div>");
-        sb.AppendLine("          <div style=\"display: flex; justify-content: space-between; align-items: flex-end; text-align: center; height: 150px; border-bottom: 2px solid #cbd5e1; padding-bottom: 4px;\">");
-        sb.AppendLine("            <div style=\"flex:1;\"><div style=\"font-size:11px;font-weight:bold;color:#0284c7;\">۲۵۲</div><div style=\"height:45px;background:#38bdf8;margin:4px 6px;border-radius:3px 3px 0 0;\"></div><div style=\"font-size:10px;font-weight:bold;\">اردیبهشت</div><div style=\"font-size:9px;color:#64748b;\">روزانه ۱۸.۰</div></div>");
-        sb.AppendLine("            <div style=\"flex:1;\"><div style=\"font-size:11px;font-weight:bold;color:#0284c7;\">۵۱۱</div><div style=\"height:90px;background:#38bdf8;margin:4px 6px;border-radius:3px 3px 0 0;\"></div><div style=\"font-size:10px;font-weight:bold;\">خرداد</div><div style=\"font-size:9px;color:#64748b;\">روزانه ۱۶.۵</div></div>");
-        sb.AppendLine("            <div style=\"flex:1;\"><div style=\"font-size:11px;font-weight:bold;color:#0284c7;\">۵۸۶</div><div style=\"height:105px;background:#3b82f6;margin:4px 6px;border-radius:3px 3px 0 0;\"></div><div style=\"font-size:10px;font-weight:bold;\">تیر</div><div style=\"font-size:9px;color:#64748b;\">روزانه ۱۸.۹</div></div>");
-        sb.AppendLine("            <div style=\"flex:1;\"><div style=\"font-size:11px;font-weight:bold;color:#0284c7;\">۴۹۲</div><div style=\"height:85px;background:#3b82f6;margin:4px 6px;border-radius:3px 3px 0 0;\"></div><div style=\"font-size:10px;font-weight:bold;\">مرداد</div><div style=\"font-size:9px;color:#64748b;\">روزانه ۱۵.۹</div></div>");
-        sb.AppendLine("            <div style=\"flex:1;\"><div style=\"font-size:11px;font-weight:bold;color:#ef4444;\">۴۱۱ (افت)</div><div style=\"height:70px;background:#ef4444;margin:4px 6px;border-radius:3px 3px 0 0;\"></div><div style=\"font-size:10px;font-weight:bold;color:#ef4444;\">شهریور</div><div style=\"font-size:9px;color:#ef4444;\">روزانه ۱۳.۳</div></div>");
-        sb.AppendLine("            <div style=\"flex:1;\"><div style=\"font-size:11px;font-weight:bold;color:#0284c7;\">۴۸۵</div><div style=\"height:88px;background:#10b981;margin:4px 6px;border-radius:3px 3px 0 0;\"></div><div style=\"font-size:10px;font-weight:bold;\">مهر</div><div style=\"font-size:9px;color:#64748b;\">روزانه ۱۶.۲</div></div>");
-        sb.AppendLine("            <div style=\"flex:1;\"><div style=\"font-size:11px;font-weight:bold;color:#16a34a;\">۵۸۲* (جهش)</div><div style=\"height:115px;background:#10b981;margin:4px 6px;border-radius:3px 3px 0 0;\"></div><div style=\"font-size:10px;font-weight:bold;color:#16a34a;\">*آبان</div><div style=\"font-size:9px;color:#16a34a;font-weight:bold;\">روزانه ۲۴.۲</div></div>");
-        sb.AppendLine("          </div>");
-        sb.AppendLine("        </div>");
+        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {E(p.Name)}</div><div>فصل ۱: تحلیل روند ترافیک واقعی ({E(periodRange)}) و توزیع دستگاه‌ها</div></div>");
+        sb.AppendLine($"        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">روند نمایش (Impressions) و کلیک ارگانیک در بازه ثبت‌شده</h3><span class=\"a4-pill a4-pill-blue\">{(gsc.IsLiveData ? "داده‌های رسمی Google API" : "در انتظار داده‌های GSC")}</span></div>");
+        if (trendBuckets.Count > 0)
+        {
+            sb.AppendLine("        <div style=\"background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 14px; margin-bottom: 12px;\">");
+            sb.AppendLine($"          <div style=\"display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 11px;\"><span style=\"background: #3b82f6; color: white; padding: 2px 8px; border-radius: 4px;\">بازه: {E(periodRange)}</span><span style=\"background: #0f172a; color: white; padding: 2px 8px; border-radius: 4px;\">جمع نمایش: {gsc.TotalImpressions:N0} | کلیک: {gsc.TotalClicks:N0}</span></div>");
+            sb.AppendLine("          <div style=\"display: flex; justify-content: space-between; align-items: flex-end; text-align: center; height: 155px; border-bottom: 2px solid #cbd5e1; padding-bottom: 4px;\">");
+            foreach (var b in trendBuckets)
+            {
+                var barColor = b.IsDip ? "#ef4444" : (b.IsHighlight ? "#10b981" : "#3b82f6");
+                var textColor = b.IsDip ? "#ef4444" : (b.IsHighlight ? "#16a34a" : "#0284c7");
+                sb.AppendLine($"            <div style=\"flex:1; min-width:0;\"><div style=\"font-size:10.5px;font-weight:bold;color:{textColor};\">{b.Impressions:N0}</div><div style=\"height:{b.BarHeightPx}px;background:{barColor};margin:4px 6px;border-radius:3px 3px 0 0;\"></div><div style=\"font-size:9.5px;font-weight:bold;color:#0f172a;\">{E(b.Label)}</div><div style=\"font-size:8.5px;color:#64748b;\">{E(b.SubLabel)}</div></div>");
+            }
+            sb.AppendLine("          </div>");
+            sb.AppendLine("        </div>");
+        }
+        else
+        {
+            sb.AppendLine($"        <div class=\"a4-callout a4-callout-amber\" style=\"margin-bottom:12px;\"><strong>داده‌های روند سرچ کنسول هنوز دریافت نشده است:</strong> برای دامنه <strong>{E(p.Domain)}</strong> هنوز دسترسی سرویس‌اکانت در Google Search Console فعال نشده یا فایل CSV بارگذاری نگردیده است. پس از اتصال، نمودار دقیق بازه فعال سایت نمایش داده خواهد شد و هیچ تاریخچه جعلی درج نمی‌شود.</div>");
+        }
         sb.AppendLine("        <div style=\"display: grid; grid-template-columns: 1fr 1.5fr; gap: 12px; margin-bottom: 12px;\">");
-        sb.AppendLine("          <div style=\"background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;\"><div style=\"font-weight: bold; font-size: 12px; margin-bottom: 6px;\">توزیع ترافیک بر حسب دستگاه:</div><ul style=\"list-style: none; padding: 0; margin: 0; font-size: 11px; line-height: 2;\"><li>📱 <strong>موبایل:</strong> <span style=\"color:#0284c7; font-weight:bold;\">۸۰.۴٪</span> (۲,۶۷۰ نمایش)</li><li>💻 <strong>دسکتاپ:</strong> ۱۹.۲٪ (۶۳۷ نمایش)</li><li>📟 <strong>تبلت:</strong> ۰.۴٪ (۱۲ نمایش)</li></ul></div>");
-        sb.AppendLine($"          <div style=\"background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;\"><div style=\"font-weight: bold; font-size: 12px; margin-bottom: 6px;\">تحلیل رفتار جستجوگران در صنف {p.Industry}:</div><p style=\"font-size: 11px; color: #475569; line-height: 1.8; margin: 0;\">سهم بالای ۸۰ درصدی موبایل ثابت می‌کند مخاطبان در لحظه نیاز، فوراً با گوشی هوشمند جستجو می‌کنند. بهینه‌سازی سرعت موبایل و دکمه‌های تماس سریع (Click-to-Call) حیاتی‌ترین اهرم درآمدزایی است.</p></div>");
+        if (deviceSummary.HasData)
+        {
+            sb.AppendLine($"          <div style=\"background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;\"><div style=\"font-weight: bold; font-size: 12px; margin-bottom: 6px;\">توزیع ترافیک بر حسب دستگاه:</div><ul style=\"list-style: none; padding: 0; margin: 0; font-size: 11px; line-height: 2;\"><li>📱 <strong>موبایل:</strong> <span style=\"color:#0284c7; font-weight:bold;\">{deviceSummary.MobilePercent:0.1}٪</span> ({deviceSummary.MobileImpressions:N0} نمایش • {deviceSummary.MobileClicks:N0} کلیک)</li><li>💻 <strong>دسکتاپ:</strong> {deviceSummary.DesktopPercent:0.1}٪ ({deviceSummary.DesktopImpressions:N0} نمایش)</li><li>📟 <strong>تبلت:</strong> {deviceSummary.TabletPercent:0.1}٪ ({deviceSummary.TabletImpressions:N0} نمایش)</li></ul></div>");
+        }
+        else
+        {
+            sb.AppendLine("          <div style=\"background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;\"><div style=\"font-weight: bold; font-size: 12px; margin-bottom: 6px;\">توزیع ترافیک بر حسب دستگاه:</div><p style=\"font-size: 11px; color: #64748b; margin: 0;\">تفکیک دستگاه (موبایل/دسکتاپ) پس از اتصال به Google Search Console یا آپلود CSV ثبت می‌شود.</p></div>");
+        }
+        sb.AppendLine($"          <div style=\"background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;\"><div style=\"font-weight: bold; font-size: 12px; margin-bottom: 6px;\">تحلیل رفتار جستجوگران در صنف {E(p.Industry)}:</div><p style=\"font-size: 11px; color: #475569; line-height: 1.8; margin: 0;\">{(deviceSummary.HasData ? $"در دوره بررسی‌شده سهم کاربران موبایل {deviceSummary.MobilePercent:0.1}٪ بوده است. بهینه‌سازی سرعت موبایل و مسیر تبدیل مستقیم، اولویت کلیدی افزایش فروش در {E(p.Name)} است." : $"پایش رفتار جستجوگران برای وب‌سایت {E(p.Domain)} با تمرکز بر سرعت موبایل و تجربه کاربری در حال انجام است.")}</p></div>");
         sb.AppendLine("        </div>");
-        sb.AppendLine("        <div class=\"a4-callout\"><strong>جهش ترافیک در آبان‌ماه:</strong> پس از اعمال تغییرات فنی و سئوی ساختاریافته توسط تیم سهند، میانگین نمایش روزانه با <strong>رشد ۴۲ درصدی</strong> از ۱۷ به ۲۴.۳ نمایش افزایش یافته است.</div>");
+        sb.AppendLine($"        <div class=\"a4-callout\"><strong>وضعیت مقایسه دوره‌ای ({E(periodRange)}):</strong> {(hasGsc ? $"مجموع {gsc.TotalImpressions:N0} نمایش و {gsc.TotalClicks:N0} کلیک ارگانیک با میانگین نرخ کلیک {gsc.AverageCtr * 100:0.2}٪ ثبت شده است." : "این پروژه در وضعیت اولیه پایش است؛ با اتصال سرچ کنسول، مقایسه دوره‌ای به صورت خودکار تکمیل می‌شود.")}</div>");
         sb.AppendLine("      </div>");
-        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {p.Domain} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۲ از ۱۴</div></div>");
+        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {E(p.Domain)} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۲ از ۱۴</div></div>");
         sb.AppendLine("    </div>");
 
         // ================= PAGE 3 =================
         sb.AppendLine("    <div class=\"a4-sheet\">");
         sb.AppendLine("      <div>");
-        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {p.Name}</div><div>فصل ۲: ماتریس رتبه‌بندی کلمات کلیدی طلایی و موقعیت در گوگل</div></div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">نردبان رتبه‌بندی و جایگاه کلمات کلیدی استراتژیک در کلانشهر تبریز</h3><span class=\"a4-pill a4-pill-blue\">پایش روزانه سرپ</span></div>");
+        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {E(p.Name)}</div><div>فصل ۲: ماتریس رتبه‌بندی کلمات کلیدی و کوئری‌های سرچ کنسول</div></div>");
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">نردبان رتبه‌بندی کلمات کلیدی و صفحات شناسایی‌شده</h3><span class=\"a4-pill a4-pill-blue\">داده‌های واقعی پروژه</span></div>");
         sb.AppendLine("        <div style=\"background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; margin-bottom: 12px; font-size: 11px;\">");
-        sb.AppendLine($"          <div style=\"display:flex; justify-content:space-between; margin-bottom:6px; border-bottom:1px solid #f1f5f9; padding-bottom:4px;\"><div><span style=\"background:#16a34a;color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;margin-left:6px;\">۱.۰</span> <strong>خدمات تخصصی و رسمی {p.Name} تبریز</strong></div><span style=\"color:#16a34a;font-weight:bold;\">صفحه ۱ (لینک ۱)</span></div>");
-        sb.AppendLine("          <div style=\"display:flex; justify-content:space-between; margin-bottom:6px; border-bottom:1px solid #f1f5f9; padding-bottom:4px;\"><div><span style=\"background:#16a34a;color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;margin-left:6px;\">۲.۳</span> <strong>خدمات در تبریز (آی‌پی ایران)</strong></div><span style=\"color:#16a34a;font-weight:bold;\">صفحه ۱ (لینک ۲–۳)</span></div>");
-        sb.AppendLine("          <div style=\"display:flex; justify-content:space-between; margin-bottom:6px; border-bottom:1px solid #f1f5f9; padding-bottom:4px;\"><div><span style=\"background:#16a34a;color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;margin-left:6px;\">۳.۳</span> <strong>مرکز تخصصی و خدمات اصلی در تبریز</strong></div><span style=\"color:#16a34a;font-weight:bold;\">صفحه ۱ (لینک ۳)</span></div>");
-        sb.AppendLine("          <div style=\"display:flex; justify-content:space-between; margin-bottom:6px; border-bottom:1px solid #f1f5f9; padding-bottom:4px;\"><div><span style=\"background:#0284c7;color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;margin-left:6px;\">۴.۰</span> <strong>اعزام فوری کارشناس در محل تبریز</strong></div><span style=\"color:#0284c7;font-weight:bold;\">صفحه ۱ (لینک ۴)</span></div>");
-        sb.AppendLine($"          <div style=\"display:flex; justify-content:space-between; margin-bottom:6px; border-bottom:1px solid #f1f5f9; padding-bottom:4px;\"><div><span style=\"background:#f59e0b;color:#0f172a;padding:1px 6px;border-radius:4px;font-size:9.5px;margin-left:6px;font-weight:bold;\">۱۶.۰</span> <strong>کلمه مادر {p.Name} (صعود پرشتاب)</strong></div><span style=\"color:#d97706;font-weight:bold;\">صفحه ۲ (جهش ۱۴ پله‌ای)</span></div>");
-        sb.AppendLine("          <div style=\"display:flex; justify-content:space-between;\"><div><span style=\"background:#64748b;color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;margin-left:6px;\">۳۴.۴</span> <strong>خدمات برندهای فرعی در تبریز</strong></div><span style=\"color:#64748b;\">در صف بازخوانی نسخه جدید</span></div>");
+        if (gsc.TopQueries.Count > 0)
+        {
+            foreach (var q in gsc.TopQueries.Take(6))
+            {
+                var badgeColor = q.Position <= 3 ? "#16a34a" : (q.Position <= 10 ? "#0284c7" : "#f59e0b");
+                var posStatus = q.Position <= 3 ? "صفحه ۱ (رتبه برتر)" : (q.Position <= 10 ? "صفحه ۱ گوگل" : "صفحه ۲ به بعد");
+                sb.AppendLine($"          <div style=\"display:flex; justify-content:space-between; margin-bottom:6px; border-bottom:1px solid #f1f5f9; padding-bottom:4px;\"><div><span style=\"background:{badgeColor};color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;margin-left:6px;\">{q.Position:0.1}</span> <strong>{E(q.Key)}</strong></div><span style=\"color:{badgeColor};font-weight:bold;\">{posStatus} ({q.Impressions:N0} نمایش)</span></div>");
+            }
+        }
+        else if (localRanks != null && localRanks.Keywords.Count > 0)
+        {
+            foreach (var kw in localRanks.Keywords.Take(6))
+            {
+                var rankLabel = kw.CurrentRank > 0 ? kw.CurrentRank.ToString("0.1") : "در انتظار GSC";
+                sb.AppendLine($"          <div style=\"display:flex; justify-content:space-between; margin-bottom:6px; border-bottom:1px solid #f1f5f9; padding-bottom:4px;\"><div><span style=\"background:#64748b;color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;margin-left:6px;\">{rankLabel}</span> <strong>{E(kw.Keyword)}</strong></div><span style=\"color:#64748b;\">{E(kw.Difficulty)}</span></div>");
+            }
+        }
+        else
+        {
+            sb.AppendLine("          <div style=\"color:#64748b; text-align:center; padding:8px;\">هنوز کوئری رتبه‌داری از سرچ کنسول برای این دامنه دریافت نشده است.</div>");
+        }
         sb.AppendLine("        </div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">جدول عملکرد کلمات کلیدی اصلی و برندهای هدف در سال ۱۴۰۵</h3><span class=\"a4-pill\">نرخ کلیک و رتبه</span></div>");
+        sb.AppendLine($"        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">جدول عملکرد کلمات کلیدی اصلی در سال {persianYear}</h3><span class=\"a4-pill\">نرخ کلیک و رتبه</span></div>");
         sb.AppendLine("        <table class=\"a4-table\">");
         sb.AppendLine("          <thead><tr><th style=\"width:5%;\">#</th><th style=\"width:45%;\">عبارت جستجو شده در گوگل (Query)</th><th style=\"width:12%;text-align:center;\">نمایش</th><th style=\"width:10%;text-align:center;\">کلیک</th><th style=\"width:10%;text-align:center;\">CTR</th><th style=\"width:10%;text-align:center;\">رتبه</th><th style=\"width:18%;\">وضعیت جایگاه</th></tr></thead>");
         sb.AppendLine("          <tbody>");
         if (gsc.TopQueries.Count > 0)
         {
             var qCount = 1;
-            foreach (var q in gsc.TopQueries.Take(6))
+            foreach (var q in gsc.TopQueries.Take(8))
             {
-                sb.AppendLine($"            <tr><td>{qCount}</td><td style=\"font-weight:bold;\">{q.Key}</td><td style=\"text-align:center;font-family:monospace;\">{q.Impressions:N0}</td><td style=\"text-align:center;font-family:monospace;color:#0284c7;font-weight:bold;\">{q.Clicks:N0}</td><td style=\"text-align:center;font-family:monospace;\">{q.Ctr * 100:0.0}٪</td><td style=\"text-align:center;font-family:monospace;font-weight:bold;\">{q.Position:0.0}</td><td><span style=\"background:{(q.Position <= 3 ? "#16a34a" : (q.Position <= 10 ? "#0284c7" : "#64748b"))};color:white;padding:1px 6px;border-radius:4px;font-size:9px;\">{(q.Position <= 3 ? "صفحه ۱ (برتر)" : (q.Position <= 10 ? "صفحه ۱" : "صفحه ۲"))}</span></td></tr>");
+                sb.AppendLine($"            <tr><td>{qCount}</td><td style=\"font-weight:bold;\">{E(q.Key)}</td><td style=\"text-align:center;font-family:monospace;\">{q.Impressions:N0}</td><td style=\"text-align:center;font-family:monospace;color:#0284c7;font-weight:bold;\">{q.Clicks:N0}</td><td style=\"text-align:center;font-family:monospace;\">{q.Ctr * 100:0.0}٪</td><td style=\"text-align:center;font-family:monospace;font-weight:bold;\">{q.Position:0.0}</td><td><span style=\"background:{(q.Position <= 3 ? "#16a34a" : (q.Position <= 10 ? "#0284c7" : "#64748b"))};color:white;padding:1px 6px;border-radius:4px;font-size:9px;\">{(q.Position <= 3 ? "صفحه ۱ (برتر)" : (q.Position <= 10 ? "صفحه ۱" : "صفحه ۲+"))}</span></td></tr>");
                 qCount++;
             }
         }
         else
         {
-            sb.AppendLine("            <tr><td>۱</td><td style=\"font-weight:bold;\">خدمات در تبریز (آی‌پی ایران)</td><td style=\"text-align:center;\">۸۴۲</td><td style=\"text-align:center;color:#0284c7;font-weight:bold;\">۶۸</td><td style=\"text-align:center;\">۸.۱٪</td><td style=\"text-align:center;color:#16a34a;font-weight:bold;\">۲.۳</td><td><span style=\"background:#16a34a;color:white;padding:1px 6px;border-radius:4px;font-size:9px;\">صفحه ۱ (لینک ۲–۳)</span></td></tr>");
+            sb.AppendLine("            <tr><td colspan=\"7\" style=\"text-align:center;color:#64748b;padding:14px;\">داده کوئری از Google Search Console دریافت نشده است (در انتظار اعطای دسترسی به ربات یا بارگذاری CSV).</td></tr>");
         }
         sb.AppendLine("          </tbody>");
         sb.AppendLine("        </table>");
-        sb.AppendLine("        <div class=\"a4-callout a4-callout-blue\"><strong>صعود چشمگیر ۱۴ پله‌ای:</strong> عبارت مادر با ۱۴ پله ارتقا به رتبه ۱۶ رسیده و کلمات کلیدی در آی‌پی‌های بدون فیلترشکن روی رتبه ۲.۳ (لینک ۲ تا ۳ صفحه اول) مستقر است.</div>");
+        sb.AppendLine($"        <div class=\"a4-callout a4-callout-blue\"><strong>جمع‌بندی وضعیت کوئری‌ها:</strong> {(gsc.TopQueries.Count > 0 ? $"تعداد {gsc.TopQueries.Count} کوئری واقعی ثبت شده و {top10Count} عبارت در صفحه اول گوگل قرار دارند." : "پس از اتصال سرچ کنسول گوگل یا آپلود خروجی Queries.csv، جدول کامل کلمات کلیدی و رتبه‌های واقعی در این بخش نمایش داده می‌شود.")}</div>");
         sb.AppendLine("      </div>");
-        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {p.Domain} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۳ از ۱۴</div></div>");
+        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {E(p.Domain)} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۳ از ۱۴</div></div>");
         sb.AppendLine("    </div>");
 
         // ================= PAGE 4 =================
         sb.AppendLine("    <div class=\"a4-sheet\">");
         sb.AppendLine("      <div>");
-        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {p.Name}</div><div>فصل ۳: ممیزی صفحات فرود، هاب برندها و خطاهای فنی</div></div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">عملکرد صفحات برتر و هاب‌های تخصصی برندها</h3><span class=\"a4-pill a4-pill-orange\">بررسی لندینگ‌های درآمدزا</span></div>");
+        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {E(p.Name)}</div><div>فصل ۳: ممیزی صفحات فرود و نتایج خزش زنده</div></div>");
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">عملکرد صفحات برتر و صفحات خزش‌شده وب‌سایت</h3><span class=\"a4-pill a4-pill-orange\">پایش لندینگ‌های واقعی</span></div>");
         sb.AppendLine("        <table class=\"a4-table\">");
-        sb.AppendLine("          <thead><tr><th style=\"width:5%;\">#</th><th style=\"width:45%;\">عنوان صفحه و مسیر پورتال</th><th style=\"width:14%;text-align:center;\">نمایش در گوگل</th><th style=\"width:12%;text-align:center;\">کلیک ارگانیک</th><th style=\"width:12%;text-align:center;\">نرخ کلیک</th><th style=\"width:12%;text-align:center;\">میانگین رتبه</th></tr></thead>");
-        sb.AppendLine("          <tbody>");
         if (gsc.TopPages.Count > 0)
         {
+            sb.AppendLine("          <thead><tr><th style=\"width:5%;\">#</th><th style=\"width:45%;\">آدرس صفحه (Page URL)</th><th style=\"width:14%;text-align:center;\">نمایش در گوگل</th><th style=\"width:12%;text-align:center;\">کلیک ارگانیک</th><th style=\"width:12%;text-align:center;\">نرخ کلیک</th><th style=\"width:12%;text-align:center;\">میانگین رتبه</th></tr></thead>");
+            sb.AppendLine("          <tbody>");
             var pgCount = 1;
-            foreach (var pg in gsc.TopPages.Take(5))
+            foreach (var pg in gsc.TopPages.Take(6))
             {
-                sb.AppendLine($"            <tr><td>{pgCount}</td><td><div style=\"font-weight:bold;\">{pg.Key}</div><div style=\"font-size:9.5px;color:#64748b;font-family:monospace;\">{pg.Label}</div></td><td style=\"text-align:center;font-family:monospace;\">{pg.Impressions:N0}</td><td style=\"text-align:center;font-family:monospace;color:#0284c7;font-weight:bold;\">{pg.Clicks:N0}</td><td style=\"text-align:center;font-family:monospace;\">{pg.Ctr * 100:0.0}٪</td><td style=\"text-align:center;font-family:monospace;font-weight:bold;\">{pg.Position:0.0}</td></tr>");
+                sb.AppendLine($"            <tr><td>{pgCount}</td><td><div style=\"font-weight:bold;word-break:break-all;\">{E(pg.Key)}</div></td><td style=\"text-align:center;font-family:monospace;\">{pg.Impressions:N0}</td><td style=\"text-align:center;font-family:monospace;color:#0284c7;font-weight:bold;\">{pg.Clicks:N0}</td><td style=\"text-align:center;font-family:monospace;\">{pg.Ctr * 100:0.0}٪</td><td style=\"text-align:center;font-family:monospace;font-weight:bold;\">{pg.Position:0.0}</td></tr>");
                 pgCount++;
+            }
+        }
+        else if (crawl != null && crawl.Findings.Count > 0)
+        {
+            sb.AppendLine("          <thead><tr><th style=\"width:5%;\">#</th><th style=\"width:35%;\">عنوان صفحه (Title)</th><th style=\"width:35%;\">آدرس URL</th><th style=\"width:12%;text-align:center;\">وضعیت HTTP</th><th style=\"width:13%;text-align:center;\">زمان پاسخ</th></tr></thead>");
+            sb.AppendLine("          <tbody>");
+            var fCount = 1;
+            foreach (var f in crawl.Findings.Take(6))
+            {
+                var stColor = f.StatusCode == 200 ? "#16a34a" : "#dc2626";
+                sb.AppendLine($"            <tr><td>{fCount}</td><td style=\"font-weight:bold;\">{E(string.IsNullOrWhiteSpace(f.Title) ? "بدون عنوان" : f.Title)}</td><td style=\"font-family:monospace;font-size:9.5px;word-break:break-all;\">{E(f.Url)}</td><td style=\"text-align:center;font-weight:bold;color:{stColor};\">{f.StatusCode}</td><td style=\"text-align:center;font-family:monospace;\">{f.ResponseTimeMs}ms</td></tr>");
+                fCount++;
             }
         }
         else
         {
-            sb.AppendLine($"            <tr><td>۱</td><td><div style=\"font-weight:bold;\">صفحه اصلی پورتال {p.Name}</div><div style=\"font-size:9.5px;color:#64748b;font-family:monospace;\">/</div></td><td style=\"text-align:center;\">۱,۸۲۰</td><td style=\"text-align:center;color:#0284c7;font-weight:bold;\">۱۱۴</td><td style=\"text-align:center;\">۶.۳٪</td><td style=\"text-align:center;\">۱۲.۵</td></tr>");
+            sb.AppendLine("          <thead><tr><th>اطلاعات صفحات</th></tr></thead><tbody><tr><td style=\"text-align:center;color:#64748b;padding:14px;\">هنوز داده صفحه از سرچ کنسول یا خزشگر ثبت نشده است.</td></tr>");
         }
         sb.AppendLine("          </tbody>");
         sb.AppendLine("        </table>");
         sb.AppendLine("        <div style=\"display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;\">");
-        sb.AppendLine("          <div style=\"background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;\"><div style=\"font-weight:bold; color:#0284c7; font-size:12px; margin-bottom:4px;\">صفحه لندینگ اصلی و خدمات اعزام فوری:</div><p style=\"font-size:11px; color:#475569; line-height:1.75; margin:0;\">این صفحه با ساختار استاندارد و اسکیماهای اختصاصی، ظرف ۲۴ ساعت توسط گوگل ایندکس شد و هم‌اکنون با رتبه ۴.۱ بالاترین نرخ تبدیل تماس تلفنی مستقیم را ثبت کرده است.</p></div>");
-        sb.AppendLine("          <div style=\"background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;\"><div style=\"font-weight:bold; color:#16a34a; font-size:12px; margin-bottom:4px;\">هاب‌های اختصاصی دسته‌بندی‌ها و خدمات:</div><p style=\"font-size:11px; color:#475569; line-height:1.75; margin:0;\">پوشش صفحات اختصاصی به همراه کاتالوگ عیب‌یابی خطاهای رایج، باعث شده تا جستجوگران مستقیماً به صفحه مربوطه هدایت شوند و نرخ پرش (Bounce Rate) به شکل چشمگیری مهار گردد.</p></div>");
+        sb.AppendLine($"          <div style=\"background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;\"><div style=\"font-weight:bold; color:#0284c7; font-size:12px; margin-bottom:4px;\">خلاصه خزش فنی صفحات:</div><p style=\"font-size:11px; color:#475569; line-height:1.75; margin:0;\">{(crawl != null ? $"تعداد {crawl.TotalPagesCrawled} صفحه با میانگین زمان پاسخ {crawl.AverageResponseTimeMs:0.0} میلی‌ثانیه بررسی شد. تعداد لینک شکسته: {crawl.BrokenLinksCount} و صفحات بدون متادیسکریپشن: {crawl.MissingMetaDescCount}." : "برای مشاهده جزئیات خطاهای آن‌پیج، خزش زنده سایت را از پنل پروژه اجرا نمایید.")}</p></div>");
+        sb.AppendLine($"          <div style=\"background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;\"><div style=\"font-weight:bold; color:#16a34a; font-size:12px; margin-bottom:4px;\">توصیه‌های اولویت‌دار خزشگر:</div><p style=\"font-size:11px; color:#475569; line-height:1.75; margin:0;\">{(crawl != null && crawl.ActionItems.Count > 0 ? E(string.Join(" • ", crawl.ActionItems.Take(2))) : "بهینه‌سازی عنوان صفحات، تکمیل متادیسکریپشن و تگ Alt تصاویر.")}</p></div>");
         sb.AppendLine("        </div>");
-        sb.AppendLine("        <div class=\"a4-callout a4-callout-blue\"><strong>وضعیت بازخوانی ربات گوگل:</strong> پس از اصلاح ساختار دایرکتوری در ۲۶ آبان، ربات‌های گوگل به شکل منظم صفحات پارامتردار را کرال کرده و انتقال رتبه‌ها از صفحه ۲ به صفحه ۱ با شتاب بالا ادامه دارد.</div>");
+        sb.AppendLine($"        <div class=\"a4-callout a4-callout-blue\"><strong>زمان آخرین پایش زنده:</strong> {(crawl != null ? PersianDateHelper.ToPersianDateString(crawl.CrawledAtUtc) : issueDate)} برای دامنه {E(p.Domain)}.</div>");
         sb.AppendLine("      </div>");
-        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {p.Domain} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۴ از ۱۴</div></div>");
+        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {E(p.Domain)} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۴ از ۱۴</div></div>");
         sb.AppendLine("    </div>");
 
         // ================= PAGE 5 =================
         sb.AppendLine("    <div class=\"a4-sheet\">");
         sb.AppendLine("      <div>");
-        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {p.Name}</div><div>فصل ۴: شناسنامه، لیست تفصیلی و موقعیت رقبای بازار</div></div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">شناسنامه و ماتریس تفصیلی رقبای اصلی در بازار خدمات کلانشهر تبریز</h3><span class=\"a4-pill a4-pill-blue\">پایش میدانی و داده‌های SERP</span></div>");
+        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {E(p.Name)}</div><div>فصل ۴: شناسنامه، لیست تفصیلی و موقعیت رقبای بازار</div></div>");
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">ماتریس تفصیلی موقعیت سایت در مقایسه با رقبای بازار</h3><span class=\"a4-pill a4-pill-blue\">تحلیل رقابتی</span></div>");
         sb.AppendLine("        <table class=\"a4-table\">");
-        sb.AppendLine("          <thead><tr><th style=\"width:18%;\">نام مرکز / برند</th><th style=\"width:15%;\">دامنه و آدرس وب</th><th style=\"width:11%;text-align:center;\">ترافیک ماهانه</th><th style=\"width:11%;text-align:center;\">رتبه سرپ</th><th style=\"width:25%;\">نقاط قوت محوری</th><th style=\"width:20%;\">نقاط ضعف و پاشنه آشیل</th></tr></thead>");
+        sb.AppendLine("          <thead><tr><th style=\"width:18%;\">نام مرکز / برند</th><th style=\"width:15%;\">دامنه</th><th style=\"width:13%;text-align:center;\">ترافیک / کلیک</th><th style=\"width:11%;text-align:center;\">رتبه میانگین</th><th style=\"width:23%;\">نقاط قوت محوری</th><th style=\"width:20%;\">نقاط قابل بهبود</th></tr></thead>");
         sb.AppendLine("          <tbody>");
-        sb.AppendLine($"            <tr style=\"background:#f0fdf4;\"><td style=\"font-weight:bold;color:#16a34a;\">{p.Name} (سایت ما)</td><td style=\"font-family:monospace;font-weight:bold;\">{p.Domain}</td><td style=\"text-align:center;font-family:monospace;font-weight:bold;color:#16a34a;\">+۸۵۰ کلیک</td><td style=\"text-align:center;font-family:monospace;font-weight:bold;color:#16a34a;\">۱ تا ۳</td><td style=\"font-size:10px;\">کدنویسی تمیز، اسکیماهای لوکال، سرویس اعزام در محل، سرعت موبایل</td><td style=\"font-size:10px;\">نیاز به اخذ نظرات بیشتر در گوگل‌مپ، تاخیر در ایندکس مقالات</td></tr>");
+        sb.AppendLine($"            <tr style=\"background:#f0fdf4;\"><td style=\"font-weight:bold;color:#16a34a;\">{E(p.Name)} (سایت ما)</td><td style=\"font-family:monospace;font-weight:bold;\">{E(p.Domain)}</td><td style=\"text-align:center;font-family:monospace;font-weight:bold;color:#16a34a;\">{(hasGsc ? $"{gsc.TotalClicks:N0} کلیک" : "در انتظار GSC")}</td><td style=\"text-align:center;font-family:monospace;font-weight:bold;color:#16a34a;\">{(hasGsc && gsc.AveragePosition > 0 ? gsc.AveragePosition.ToString("0.1") : "—")}</td><td style=\"font-size:10px;\">امتیاز سلامت فنی {healthScore}/100، پایش زنده ساختار صفحه</td><td style=\"font-size:10px;\">{(crawl != null && crawl.ActionItems.Count > 0 ? E(crawl.ActionItems[0]) : "تکمیل اتصال سرچ کنسول و توسعه محتوا")}</td></tr>");
         foreach (var c in competitors.Competitors.Take(4))
         {
-            sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">{c.Name}</td><td style=\"font-family:monospace;color:#64748b;\">{c.Domain}</td><td style=\"text-align:center;font-family:monospace;\">+{c.EstimatedMonthlyVisits:N0}</td><td style=\"text-align:center;font-family:monospace;\">{c.AveragePosition:0} تا {c.AveragePosition + 3:0}</td><td style=\"font-size:10px;\">{c.Strengths}</td><td style=\"font-size:10px;color:#dc2626;\">{c.Weaknesses}</td></tr>");
+            sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">{E(c.Name)}</td><td style=\"font-family:monospace;color:#64748b;\">{E(c.Domain)}</td><td style=\"text-align:center;font-family:monospace;\">{c.EstimatedMonthlyVisits:N0}+ (برآوردی)</td><td style=\"text-align:center;font-family:monospace;\">{c.AveragePosition:0.1}</td><td style=\"font-size:10px;\">{E(c.Strengths)}</td><td style=\"font-size:10px;color:#dc2626;\">{E(c.Weaknesses)}</td></tr>");
         }
         sb.AppendLine("          </tbody>");
         sb.AppendLine("        </table>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">تحلیل سهم نمایش و توزیع تقاضای محلی در مناطق کلیدی تبریز</h3><span class=\"a4-pill a4-pill-orange\">Market Share</span></div>");
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">جمع‌بندی جایگاه رقابتی و امتیاز ترکیبی</h3><span class=\"a4-pill a4-pill-orange\">Market Position</span></div>");
         sb.AppendLine("        <div style=\"display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;\">");
-        sb.AppendLine("          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px; font-size:11px;\"><strong style=\"color:#0284c7;\">توزیع جغرافیایی سفارشات در تبریز:</strong><div style=\"color:#475569; line-height:1.7; margin-top:4px;\">بیشترین حجم جستجو مربوط به مناطق ولیعصر، رشدیه، نصر، باغمیشه، زعفرانیه و ائل‌گلی است. کاربران این مناطق به دنبال اعزام فوری کارشناس مجرب به محل هستند.</div></div>");
-        sb.AppendLine($"          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px; font-size:11px;\"><strong style=\"color:#16a34a;\">مزیت رقابتی استراتژیک {p.Name}:</strong><div style=\"color:#475569; line-height:1.7; margin-top:4px;\">مشاوره تلفنی فوری، شفافیت در هزینه قطعات و گارانتی معتبر، باعث شده نرخ تبدیل تماس به سفارش به بیش از ۳۵٪ برسد که دو برابر میانگین پلتفرم‌های واسطه‌ای است.</div></div>");
+        sb.AppendLine($"          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px; font-size:11px;\"><strong style=\"color:#0284c7;\">امتیاز ترکیبی سایت ما vs لیدر بازار:</strong><div style=\"color:#475569; line-height:1.7; margin-top:4px;\">امتیاز ترکیبی {E(p.Name)}: <strong>{competitors.OurCompositeScore}</strong> از ۱۰۰ | امتیاز لیدر بازار: <strong>{competitors.LeaderCompositeScore}</strong> از ۱۰۰.</div></div>");
+        sb.AppendLine($"          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px; font-size:11px;\"><strong style=\"color:#16a34a;\">خلاصه وضعیت بازار ({E(p.Industry)}):</strong><div style=\"color:#475569; line-height:1.7; margin-top:4px;\">{E(competitors.MarketPositionSummary)}</div></div>");
         sb.AppendLine("        </div>");
-        sb.AppendLine($"        <div class=\"a4-callout\"><strong>برآورد سهم بازار:</strong> {p.Name} در حال حاضر سهمی معادل <strong>۲۸٪</strong> از کل ورودی‌های ارگانیک در تبریز را در اختیار دارد که با فعال‌سازی کمپین گوگل‌مپ و بک‌لینک‌های محلی به بالای <strong>۵۰٪</strong> جهش خواهد کرد.</div>");
+        sb.AppendLine($"        <div class=\"a4-callout\"><strong>یادداشت رقابتی پروژه:</strong> {E(string.IsNullOrWhiteSpace(p.Notes) ? $"دامنه {p.Domain} در مرحله تثبیت جایگاه در حوزه {p.Industry} است." : p.Notes)}</div>");
         sb.AppendLine("      </div>");
-        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {p.Domain} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۵ از ۱۴</div></div>");
+        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {E(p.Domain)} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۵ از ۱۴</div></div>");
         sb.AppendLine("    </div>");
 
         // ================= PAGE 6 =================
         sb.AppendLine("    <div class=\"a4-sheet\">");
         sb.AppendLine("      <div>");
-        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {p.Name}</div><div>فصل ۵: کالبدشکافی دلایل عقب‌ماندن یا پیشی‌گرفتن از رقبا</div></div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">ماتریس کالبدشکافی دلایل برتری (Leading) و عقب‌ماندگی (Lagging) در ۶ بعد حیاتی</h3><span class=\"a4-pill a4-pill-blue\">تحلیل مهندسی شکاف</span></div>");
+        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {E(p.Name)}</div><div>فصل ۵: کالبدشکافی ۶ محوره شکاف رقبا</div></div>");
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">ماتریس ۶ محوره مقایسه عملکرد فنی و محتوایی</h3><span class=\"a4-pill a4-pill-blue\">تحلیل مهندسی شکاف</span></div>");
         sb.AppendLine("        <table class=\"a4-table\" style=\"font-size:10px;\">");
-        sb.AppendLine($"          <thead><tr><th style=\"width:20%;\">محور ارزیابی</th><th style=\"width:20%;\">وضعیت {p.Name}</th><th style=\"width:25%;\">وضعیت رقبای اصلی بازار</th><th style=\"width:35%;\">علت ریشه‌ای پیشتازی یا عقب‌ماندگی</th></tr></thead>");
+        sb.AppendLine($"          <thead><tr><th style=\"width:24%;\">محور ارزیابی</th><th style=\"width:12%;text-align:center;\">امتیاز {E(p.Name)}</th><th style=\"width:32%;\">تحلیل شکاف فعلی</th><th style=\"width:32%;\">اقدام متقابل پیشنهادی</th></tr></thead>");
         sb.AppendLine("          <tbody>");
-        sb.AppendLine("            <tr><td style=\"font-weight:bold;\">۱. سابقه و اعتبار دامنه</td><td style=\"color:#0284c7;font-weight:bold;\">دامنه تخصصی (۲ ساله)</td><td>رقبای باسابقه (۷ الی ۱۰ ساله)</td><td><span style=\"color:#dc2626;font-weight:bold;\">عقب‌ماندگی تاریخی:</span> رقبا به دلیل سن دامنه در کیبوردهای کوتاه و کلی ثبات رتبه اولیه دارند.</td></tr>");
-        sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">۲. سئوی فنی و سرعت موبایل</td><td style=\"color:#16a34a;font-weight:bold;\">لود زیر ۱.۵ ثانیه، سبک و تمیز</td><td>سایت‌های سنگین و لود بالای ۴.۵ ثانیه</td><td><span style=\"color:#16a34a;font-weight:bold;\">برتری مطلق {p.Name}:</span> موبایل‌فرندلی عالی و پاس شدن کامل معیارهای حیاتی گوگل (CWV).</td></tr>");
-        sb.AppendLine("            <tr><td style=\"font-weight:bold;\">۳. عمق محتوا و عیب‌یابی</td><td style=\"color:#16a34a;font-weight:bold;\">صفحات تفکیکی بر اساس ایراد</td><td>محتوای عمومی و کاتالوگ‌های کپی‌شده</td><td><span style=\"color:#16a34a;font-weight:bold;\">برتری تخصصی:</span> راهنماهای کاربردی پاسخ مستقیم به نیاز جستجوکننده مستأصل می‌دهند.</td></tr>");
-        sb.AppendLine("            <tr><td style=\"font-weight:bold;\">۴. نرخ کلیک و تماس (CRO)</td><td style=\"color:#16a34a;font-weight:bold;\">دکمه شناور تماس فوری، تلفن محلی</td><td>فرم‌های پیچیده ثبت سفارش در پلتفرم‌ها</td><td><span style=\"color:#16a34a;font-weight:bold;\">برتری تبدیل:</span> کاربر محلی ترجیح می‌دهد مستقیماً با کارشناس صحبت کند نه فرم پر کند.</td></tr>");
-        sb.AppendLine("            <tr><td style=\"font-weight:bold;\">۵. حضور در نقشه و نظرات</td><td style=\"color:#d97706;font-weight:bold;\">نظرات محدود، نیازمند تقویت</td><td>دارای لوکیشن باسابقه با ۳۵ نظر</td><td><span style=\"color:#d97706;font-weight:bold;\">عقب‌ماندگی اصلی:</span> جعبه سه‌تایی نقشه گوگل (Local Pack) نیازمند دریافت فعال نظرات است.</td></tr>");
-        sb.AppendLine("            <tr><td style=\"font-weight:bold;\">۶. اعتماد و شفافیت قیمت</td><td style=\"color:#16a34a;font-weight:bold;\">اعلام تخمین قیمت تلفنی و گارانتی</td><td>قیمت‌گذاری مبهم تا زمان حضور در محل</td><td><span style=\"color:#16a34a;font-weight:bold;\">مزیت رقابتی:</span> جلب اعتماد اولیه و رفع نگرانی مشتری از هزینه‌های غیرمنطقی.</td></tr>");
+        foreach (var ax in competitors.ComparisonAxes)
+        {
+            sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">{E(ax.AxisName)}</td><td style=\"text-align:center;font-weight:bold;color:#0284c7;\">{ax.OurScore:0.1}</td><td>{E(ax.GapAnalysis)}</td><td>{E(ax.TacticalCounterAction)}</td></tr>");
+        }
         sb.AppendLine("          </tbody>");
         sb.AppendLine("        </table>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">استراتژی ضدحمله و پلن عملیاتی پیشی‌گرفتن از رقبا در ۹۰ روز آینده</h3><span class=\"a4-pill a4-pill-orange\">Action Plan</span></div>");
-        sb.AppendLine("        <div style=\"display: grid; grid-template-columns: 1fr 1fr; gap: 10px;\">");
-        sb.AppendLine("          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; font-size:11px;\"><div style=\"font-weight:bold; color:#0284c7; font-size:12px; margin-bottom:4px;\">۱. تسخیر کلمات دم‌دراز پرتماس (Long-tail Domination)</div><p style=\"color:#475569; line-height:1.75; margin:0;\">تمرکز کامل بر عبارات چندسیلابی با نیت تراکنشی که رقبا غافل شده‌اند و مستقیماً منجر به اعزام فوری کارشناس و خرید خدمات می‌شود.</p></div>");
-        sb.AppendLine("          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; font-size:11px;\"><div style=\"font-weight:bold; color:#16a34a; font-size:12px; margin-bottom:4px;\">۲. کمپین ویژه گوگل‌مپ و استنادات بومی تبریز</div><p style=\"color:#475569; line-height:1.75; margin:0;\">ارسال لینک ثبت نظر رضایت به مشتریان پس از اتمام خدمات و درج پروفایل کسب‌وکار در سایت‌های نیازمندی و پرتال‌های محلی جهت ارتقای سیگنال‌های محلی گوگل.</p></div>");
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">برنامه ضدحمله و اولویت‌های پیشی‌گرفتن از رقبا</h3><span class=\"a4-pill a4-pill-orange\">Action Plan</span></div>");
+        sb.AppendLine("        <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; font-size:11px;\">");
+        sb.AppendLine("          <ul style=\"margin:0; padding-right:18px; color:#334155; line-height:1.85;\">");
+        foreach (var play in competitors.OffensiveCounterPlaybook)
+        {
+            sb.AppendLine($"            <li>{E(play)}</li>");
+        }
+        sb.AppendLine("          </ul>");
         sb.AppendLine("        </div>");
         sb.AppendLine("      </div>");
-        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {p.Domain} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۶ از ۱۴</div></div>");
+        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {E(p.Domain)} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۶ از ۱۴</div></div>");
         sb.AppendLine("    </div>");
 
         // ================= PAGE 7 =================
         sb.AppendLine("    <div class=\"a4-sheet\">");
         sb.AppendLine("      <div>");
-        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {p.Name}</div><div>فصل ۶: ممیزی پوشش ایندکس، سلامت بودجه خزش و وضعیت سرور</div></div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">ممیزی بودجه خزش ربات‌های گوگل (Googlebot Crawl Budget)</h3><span class=\"a4-pill a4-pill-blue\">پایش لاگ‌های وب‌سرور IIS</span></div>");
+        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {E(p.Name)}</div><div>فصل ۶: ممیزی خزش زنده، سرعت سرور و سلامت صفحات</div></div>");
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">نتایج خزشگر آنلاین وب‌سایت (Live Site Crawler)</h3><span class=\"a4-pill a4-pill-blue\">داده‌های زنده سرور</span></div>");
         sb.AppendLine("        <div class=\"a4-card-grid\">");
-        sb.AppendLine("          <div class=\"a4-kpi-card a4-kpi-green\"><div class=\"a4-kpi-value\">۹۹.۵٪</div><div class=\"a4-kpi-label\">کدهای پاسخ ۲۰۰ OK</div><div class=\"a4-kpi-sub\" style=\"color:#16a34a;\">سلامت پاسخگویی سرور</div></div>");
-        sb.AppendLine("          <div class=\"a4-kpi-card a4-kpi-cyan\"><div class=\"a4-kpi-value\" style=\"font-family:monospace;\">۲۱۰ms</div><div class=\"a4-kpi-label\">زمان پاسخ سرور (TTFB)</div><div class=\"a4-kpi-sub\">میزبانی دیتاسنتر داخلی</div></div>");
-        sb.AppendLine("          <div class=\"a4-kpi-card a4-kpi-purple\"><div class=\"a4-kpi-value\">۰ عدد</div><div class=\"a4-kpi-label\">خطاهای ۵xx و داون‌تایم</div><div class=\"a4-kpi-sub\" style=\"color:#16a34a;\">آپ‌تایم ۱۰۰٪ در آبان</div></div>");
-        sb.AppendLine("          <div class=\"a4-kpi-card a4-kpi-orange\"><div class=\"a4-kpi-value\">۱۴۷ URL</div><div class=\"a4-kpi-label\">نقشه سایت XML</div><div class=\"a4-kpi-sub\">پوشش مقالات و برندها</div></div>");
+        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-green\"><div class=\"a4-kpi-value\">{(healthScore > 0 ? $"{healthScore}/100" : "—")}</div><div class=\"a4-kpi-label\">نمره سلامت آن‌پیج</div><div class=\"a4-kpi-sub\">پایش زنده DOM و متا</div></div>");
+        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-cyan\"><div class=\"a4-kpi-value\" style=\"font-family:monospace;\">{avgTtfb}</div><div class=\"a4-kpi-label\">میانگین زمان پاسخ</div><div class=\"a4-kpi-sub\">پایش HTTP مستقیم</div></div>");
+        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-purple\"><div class=\"a4-kpi-value\">{brokenCount} عدد</div><div class=\"a4-kpi-label\">خطاهای ۴xx / ۵xx</div><div class=\"a4-kpi-sub\">از {crawledCount} صفحه خزش‌شده</div></div>");
+        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-orange\"><div class=\"a4-kpi-value\">{(crawl?.MissingAltCount ?? 0)} / {(crawl?.MissingMetaDescCount ?? 0)}</div><div class=\"a4-kpi-label\">نقص Alt / متادیسکریپشن</div><div class=\"a4-kpi-sub\">جمع خطاهای آن‌پیج</div></div>");
         sb.AppendLine("        </div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">وضعیت پوشش صفحات در Google Search Console (Coverage Status)</h3><span class=\"a4-pill\">ممیزی زنده در ۲۷ آبان ۱۴۰۵</span></div>");
+        sb.AppendLine($"        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">جزئیات صفحات پایش‌شده وب‌سایت</h3><span class=\"a4-pill\">تاریخ پایش: {(crawl != null ? PersianDateHelper.ToPersianDateString(crawl.CrawledAtUtc) : issueDate)}</span></div>");
         sb.AppendLine("        <table class=\"a4-table\">");
-        sb.AppendLine("          <thead><tr><th style=\"width:25%;\">صفحه کلیدی و مسیر</th><th style=\"width:20%;text-align:center;\">وضعیت ایندکس گوگل</th><th style=\"width:18%;text-align:center;\">آخرین بازدید ربات</th><th style=\"width:37%;\">تفسیر فنی و تحلیل سئو سهند</th></tr></thead>");
+        sb.AppendLine("          <thead><tr><th style=\"width:30%;\">آدرس صفحه</th><th style=\"width:28%;\">عنوان (Title)</th><th style=\"width:12%;text-align:center;\">کد وضعیت</th><th style=\"width:30%;\">یافته‌های فنی خزشگر</th></tr></thead>");
         sb.AppendLine("          <tbody>");
-        sb.AppendLine("            <tr><td style=\"font-weight:bold;\">صفحه اصلی (/)</td><td style=\"text-align:center;color:#16a34a;font-weight:bold;\">ایندکس کامل (PASS)</td><td style=\"text-align:center;font-family:monospace;\">۲۶ آبان ۱۴۰۵</td><td style=\"font-size:10px;\">عنوان جدید نشست؛ میانگین رتبه ۲ برابر بهتر شد (۲۳.۸ ← ۱۲.۵)</td></tr>");
-        sb.AppendLine("            <tr><td style=\"font-weight:bold;\">صفحه لندینگ خدمات فوری</td><td style=\"text-align:center;color:#16a34a;font-weight:bold;\">ایندکس کامل (PASS)</td><td style=\"text-align:center;font-family:monospace;\">۲۲ آبان ۱۴۰۵</td><td style=\"font-size:10px;\">ظرف ۲۴ ساعت ایندکس شد؛ در حال جذب ایمپرشن‌های صفحه اول</td></tr>");
-        sb.AppendLine("            <tr><td style=\"font-weight:bold;\">دایرکتوری خدمات و عیب‌یابی</td><td style=\"text-align:center;color:#16a34a;font-weight:bold;\">ایندکس کامل (PASS)</td><td style=\"text-align:center;font-family:monospace;\">۲۶ آبان ۱۴۰۵</td><td style=\"font-size:10px;\">پس از ۱ ماه توقف مجدداً کرال شد؛ اثر رشد آن روی برندها ظاهر می‌شود</td></tr>");
-        sb.AppendLine("            <tr><td style=\"font-weight:bold;\">صفحات تخصصی برندها و مقالات</td><td style=\"text-align:center;color:#d97706;font-weight:bold;\">در صف بازخوانی</td><td style=\"text-align:center;font-family:monospace;\">آبان ۱۴۰۵</td><td style=\"font-size:10px;\">اسکیماهای جدید تزریق شده و منتظر کرال جدید ربات هستند</td></tr>");
+        if (crawl != null && crawl.Findings.Count > 0)
+        {
+            foreach (var f in crawl.Findings.Take(6))
+            {
+                var stColor = f.StatusCode == 200 ? "#16a34a" : "#dc2626";
+                var issuesText = f.Issues.Count > 0 ? string.Join("، ", f.Issues.Take(2)) : "بدون ایراد ساختاری";
+                sb.AppendLine($"            <tr><td style=\"font-family:monospace;font-size:9.5px;word-break:break-all;\">{E(f.Url)}</td><td style=\"font-weight:bold;\">{E(f.Title ?? "—")}</td><td style=\"text-align:center;color:{stColor};font-weight:bold;\">{f.StatusCode}</td><td style=\"font-size:10px;\">{E(issuesText)}</td></tr>");
+            }
+        }
+        else
+        {
+            sb.AppendLine("            <tr><td colspan=\"4\" style=\"text-align:center;color:#64748b;padding:12px;\">هنوز خزش زنده برای این دامنه انجام نشده است.</td></tr>");
+        }
         sb.AppendLine("          </tbody>");
         sb.AppendLine("        </table>");
-        sb.AppendLine($"        <div class=\"a4-callout\"><strong>تأیید سلامت فایل‌های زیرساختی:</strong> نقشه سایت پویا در مسیر <code style=\"font-family:monospace;color:#0284c7;\">https://{p.Domain}/sitemap.xml</code> به صورت کامل سابمیت شده و فایل <code style=\"font-family:monospace;color:#0284c7;\">robots.txt</code> دسترسی به تمامی دایرکتوری‌های خدمات را تضمین نموده است.</div>");
+        sb.AppendLine($"        <div class=\"a4-callout\"><strong>مسیر فایل‌های پایه زیرساختی:</strong> نقشه سایت <code style=\"font-family:monospace;color:#0284c7;\">https://{E(p.Domain)}/sitemap.xml</code> و <code style=\"font-family:monospace;color:#0284c7;\">https://{E(p.Domain)}/robots.txt</code>.</div>");
         sb.AppendLine("      </div>");
-        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {p.Domain} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۷ از ۱۴</div></div>");
+        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {E(p.Domain)} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۷ از ۱۴</div></div>");
         sb.AppendLine("    </div>");
 
         // ================= PAGE 8 =================
         sb.AppendLine("    <div class=\"a4-sheet\">");
         sb.AppendLine("      <div>");
-        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {p.Name}</div><div>فصل ۷: تحلیل رفتار کاربر، قیف تبدیل و سرنخ‌های تماس تلفنی</div></div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">ممیزی قیف تبدیل ترافیک جستجو به تماس و اعزام تکنسین (CRO Funnel)</h3><span class=\"a4-pill a4-pill-blue\">بهینه‌سازی نرخ تبدیل تماس</span></div>");
+        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {E(p.Name)}</div><div>فصل ۷: تحلیل قیف دیده‌شدن، کلیک و نرخ تبدیل (CRO)</div></div>");
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">قیف تبدیل ترافیک جستجو بر پایه داده‌های واقعی سرچ کنسول</h3><span class=\"a4-pill a4-pill-blue\">بهینه‌سازی نرخ تبدیل</span></div>");
         sb.AppendLine("        <div style=\"background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; margin-bottom: 12px;\">");
-        sb.AppendLine($"          <div style=\"font-size:11px; font-weight:bold; color:#64748b; margin-bottom:8px;\">مراحل قیف تبدیل کاربر در سایت {p.Name}:</div>");
+        sb.AppendLine($"          <div style=\"font-size:11px; font-weight:bold; color:#64748b; margin-bottom:8px;\">مراحل قیف جستجو در سایت {E(p.Name)}:</div>");
         sb.AppendLine("          <div style=\"display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center;\">");
-        sb.AppendLine($"            <div style=\"background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:8px;\"><div style=\"font-size:18px; font-weight:900; color:#0284c7;\">{gsc.TotalImpressions:N0}</div><div style=\"font-size:10px; color:#64748b;\">۱. نمایش در گوگل</div></div>");
-        sb.AppendLine($"            <div style=\"background:#f0fdf4; border:1px solid #86efac; border-radius:6px; padding:8px;\"><div style=\"font-size:18px; font-weight:900; color:#16a34a;\">{gsc.TotalClicks:N0}</div><div style=\"font-size:10px; color:#64748b;\">۲. کلیک و ورود به سایت</div></div>");
-        sb.AppendLine("            <div style=\"background:#f5f3ff; border:1px solid #c4b5fd; border-radius:6px; padding:8px;\"><div style=\"font-size:18px; font-weight:900; color:#7c3aed;\">+۹۵</div><div style=\"font-size:10px; color:#64748b;\">۳. کلیک روی دکمه تماس</div></div>");
-        sb.AppendLine("            <div style=\"background:#fff1f2; border:1px solid #fda4af; border-radius:6px; padding:8px;\"><div style=\"font-size:18px; font-weight:900; color:#dc2626;\">+۵۵ تماس</div><div style=\"font-size:10px; color:#64748b;\">۴. ثبت اعزام تکنسین</div></div>");
+        sb.AppendLine($"            <div style=\"background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:8px;\"><div style=\"font-size:18px; font-weight:900; color:#0284c7;\">{(hasGsc ? gsc.TotalImpressions.ToString("N0") : "—")}</div><div style=\"font-size:10px; color:#64748b;\">۱. نمایش در گوگل</div></div>");
+        sb.AppendLine($"            <div style=\"background:#f0fdf4; border:1px solid #86efac; border-radius:6px; padding:8px;\"><div style=\"font-size:18px; font-weight:900; color:#16a34a;\">{(hasGsc ? gsc.TotalClicks.ToString("N0") : "—")}</div><div style=\"font-size:10px; color:#64748b;\">۲. کلیک و ورود به سایت</div></div>");
+        sb.AppendLine($"            <div style=\"background:#f5f3ff; border:1px solid #c4b5fd; border-radius:6px; padding:8px;\"><div style=\"font-size:18px; font-weight:900; color:#7c3aed;\">{(hasGsc ? $"{gsc.AverageCtr * 100:0.2}٪" : "—")}</div><div style=\"font-size:10px; color:#64748b;\">۳. نرخ کلیک (CTR)</div></div>");
+        sb.AppendLine("            <div style=\"background:#fff1f2; border:1px solid #fda4af; border-radius:6px; padding:8px;\"><div style=\"font-size:16px; font-weight:900; color:#dc2626;\">نیازمند GA4</div><div style=\"font-size:10px; color:#64748b;\">۴. ردیابی تماس/سفارش</div></div>");
         sb.AppendLine("          </div>");
         sb.AppendLine("        </div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">اقدامات مهندسی افزایش تماس تلفنی مشتریان در موبایل</h3><span class=\"a4-pill a4-pill-orange\">اقدامات کاربردی</span></div>");
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">اقدامات مهندسی افزایش تبدیل بازدیدکننده به مشتری</h3><span class=\"a4-pill a4-pill-orange\">اقدامات کاربردی</span></div>");
         sb.AppendLine("        <div style=\"display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;\">");
-        sb.AppendLine("          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; font-size:11px;\"><div style=\"font-weight:bold; color:#0284c7; font-size:12px; margin-bottom:4px;\">۱. تعبیه دکمه شناور تماس فوری (Sticky Call Button)</div><p style=\"color:#475569; line-height:1.75; margin:0;\">با توجه به سهم بیش از ۸۰ درصدی موبایل، دکمه تماس شناور سبز رنگ با شماره مستقیم تعبیه شده که زمان دسترسی کاربر به شماره را به صفر ثانیه کاهش داده است.</p></div>");
-        sb.AppendLine("          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; font-size:11px;\"><div style=\"font-weight:bold; color:#16a34a; font-size:12px; margin-bottom:4px;\">۲. بنر مشاوره رایگان تلفنی پیش از سفارش</div><p style=\"color:#475569; line-height:1.75; margin:0;\">قرار دادن عبارت اطمینان‌بخش «عیب‌یابی تلفنی و تخمین هزینه قطعات کاملاً رایگان است» در بالای مقالات، مانع روانی تماس را رفع و نرخ تبدیل را ۳۵٪ افزایش داده است.</p></div>");
+        sb.AppendLine("          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; font-size:11px;\"><div style=\"font-weight:bold; color:#0284c7; font-size:12px; margin-bottom:4px;\">۱. دکمه‌های فراخوان تماس و مشاوره در موبایل</div><p style=\"color:#475569; line-height:1.75; margin:0;\">قرارگیری دکمه‌های سریع تماس و ثبت درخواست در بخش بالایی صفحات موبایل، دسترسی کاربر به مشاوره را تسهیل می‌کند.</p></div>");
+        sb.AppendLine("          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; font-size:11px;\"><div style=\"font-weight:bold; color:#16a34a; font-size:12px; margin-bottom:4px;\">۲. ردیابی رویدادها در Google Analytics 4</div><p style=\"color:#475569; line-height:1.75; margin:0;\">برای ثبت آمار دقیق کلیک روی شماره تماس، فرم سفارش و پیام‌رسان‌ها، اتصال رویدادهای GA4 / Tag Manager پیشنهاد می‌شود (در این گزارش آمار تماس حدسی درج نمی‌شود).</p></div>");
         sb.AppendLine("        </div>");
-        sb.AppendLine("        <div class=\"a4-callout a4-callout-amber\"><strong>تحلیل نقطه ریزش مخاطبان:</strong> صفحاتی که شماره تماس را فقط در پاورقی قرار داده‌اند با ریزش ۵۰ درصدی لید مواجه می‌شوند. تکرار شماره تماس در هدر، متن و دکمه شناور، بالاترین بازدهی را دارد.</div>");
+        sb.AppendLine("        <div class=\"a4-callout a4-callout-amber\"><strong>شفافیت آماری:</strong> فرادید صرفاً داده‌های قابل اندازه‌گیری از Google Search Console و خزشگر سایت را گزارش می‌کند و از درج نرخ تماس یا فروش تخمینی خودداری می‌نماید.</div>");
         sb.AppendLine("      </div>");
-        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {p.Domain} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۸ از ۱۴</div></div>");
+        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {E(p.Domain)} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۸ از ۱۴</div></div>");
         sb.AppendLine("    </div>");
 
         // ================= PAGE 9 =================
         sb.AppendLine("    <div class=\"a4-sheet\">");
         sb.AppendLine("      <div>");
-        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {p.Name}</div><div>فصل ۸: تحلیل شرایط خاص امنیتی، اختلالات اینترنت و پایداری شبکه</div></div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">تحلیل ریشه‌ای افت ترافیک در شهریور ۱۴۰۵ (ناشی از شرایط خاص امنیتی و اختلالات اینترنت)</h3><span class=\"a4-pill a4-pill-blue\">بررسی شوک ارتباطی</span></div>");
-        sb.AppendLine("        <div style=\"background:#fff1f2; border:1px solid #fecdd3; border-radius:6px; padding:12px; font-size:11px; color:#9f1239; line-height:1.8; margin-bottom:12px;\">");
-        sb.AppendLine("          <strong>بررسی واقع‌بینانه رخدادهای شهریور ۱۴۰۵:</strong> در شهریور ۱۴۰۵ در پی تشدید تنش‌های منطقه‌ای و شرایط حساس امنیتی، شبکه دیتای تلفن همراه در تبریز با فیلترینگ شدید پروتکل‌ها، قطعی‌های مقطعی و ملی‌شدن ترافیک مواجه شد. در نتیجه ترافیک با افتی مقطعی به ۲۷۱ نمایش رسید که پس از آرامش شرایط و مداخله سئوی سهند با رشد ۲ برابری به ۵۸۲ نمایش جهش یافت.");
-        sb.AppendLine("        </div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">تحلیل عمیق دوگانگی رتبه‌ها ناشی از فیلترشکن‌ها (VPN)</h3><span class=\"a4-pill\">آی‌پی ایران (IRN) در برابر آلمان (DEU)</span></div>");
-        sb.AppendLine("        <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; margin-bottom:12px; font-size:11px;\">");
-        sb.AppendLine("          <div style=\"display:flex; justify-content:space-between; margin-bottom:10px;\"><span style=\"background:#16a34a;color:white;padding:2px 8px;border-radius:4px;\">آی‌پی واقعی ایران (IRN)</span><span style=\"background:#dc2626;color:white;padding:2px 8px;border-radius:4px;\">آی‌پی فیلترشکن آلمان (DEU)</span><span style=\"color:#64748b;\">میله کوتاه‌تر و سبز = رتبه بهتر و نزدیک‌تر به لینک ۱</span></div>");
-        sb.AppendLine("          <div style=\"margin-bottom:8px;\"><div style=\"display:flex; justify-content:space-between; font-weight:bold; margin-bottom:2px;\"><span>میانگین کل سال ۱۴۰۵</span><span>رتبه ۹.۴ (ایران) | رتبه ۲۶.۰ (آلمان)</span></div><div style=\"display:flex; gap:6px; height:14px;\"><div style=\"width:25%; background:#10b981; border-radius:3px;\"></div><div style=\"width:70%; background:#ef4444; border-radius:3px;\"></div></div></div>");
-        sb.AppendLine("          <div style=\"margin-bottom:8px;\"><div style=\"display:flex; justify-content:space-between; font-weight:bold; margin-bottom:2px;\"><span>خدمات اصلی در تبریز</span><span>رتبه ۲.۳ (ایران) | رتبه ۲۸.۱ (آلمان)</span></div><div style=\"display:flex; gap:6px; height:14px;\"><div style=\"width:12%; background:#10b981; border-radius:3px;\"></div><div style=\"width:75%; background:#ef4444; border-radius:3px;\"></div></div></div>");
-        sb.AppendLine("          <div><div style=\"display:flex; justify-content:space-between; font-weight:bold; margin-bottom:2px;\"><span>خدمات در منزل و اعزام فوری</span><span>رتبه ۵.۱ (ایران) | رتبه ۵۳.۰ (آلمان)</span></div><div style=\"display:flex; gap:6px; height:14px;\"><div style=\"width:18%; background:#10b981; border-radius:3px;\"></div><div style=\"width:90%; background:#ef4444; border-radius:3px;\"></div></div></div>");
-        sb.AppendLine("        </div>");
-        sb.AppendLine("        <div style=\"display:grid; grid-template-columns:1fr 1fr; gap:10px;\">");
-        sb.AppendLine($"          <div style=\"background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; padding:10px; font-size:11px;\"><strong style=\"color:#16a34a;\">عملکرد در آی‌پی ایران (IRN):</strong><div style=\"color:#475569; line-height:1.7; margin-top:4px;\">هنگام جستجو با اینترنت داخلی، الگوریتم محلی گوگل {p.Name} را در رتبه ۲.۳ (لینک ۲ تا ۳ صفحه اول) نشان می‌دهد که جامعه هدف اصلی کسب‌وکار است.</div></div>");
-        sb.AppendLine("          <div style=\"background:#fffbeb; border:1px solid #fde68a; border-radius:6px; padding:10px; font-size:11px;\"><strong style=\"color:#d97706;\">اثر انحرافی فیلترشکن‌ها (DEU):</strong><div style=\"color:#475569; line-height:1.7; margin-top:4px;\">با فعال بودن VPN، گوگل موقعیت کاربر را در آلمان تشخیص داده و نتایج محلی را تنزل می‌دهد که این صرفاً خطای مکان‌یابی گوگل است.</div></div>");
+        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {E(p.Name)}</div><div>فصل ۸: تفکیک جغرافیایی و تحلیل ناهنجاری‌های شبکه (VPN)</div></div>");
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">تحلیل ناهنجاری‌ها و رویدادهای ترافیکی شناسایی‌شده</h3><span class=\"a4-pill a4-pill-blue\">پایش خودکار نوسانات</span></div>");
+        if (comp.Anomalies.Count > 0)
+        {
+            sb.AppendLine($"        <div style=\"background:#fff1f2; border:1px solid #fecdd3; border-radius:6px; padding:12px; font-size:11px; color:#9f1239; line-height:1.8; margin-bottom:12px;\"><strong>خلاصه ناهنجاری‌های دوره:</strong> {E(comp.AnomalyExecutiveSummary)}</div>");
+        }
+        else
+        {
+            sb.AppendLine("        <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; font-size:11px; color:#475569; line-height:1.8; margin-bottom:12px;\">در بازه بررسی‌شده، ناهنجاری آماری قابل توجهی ثبت نشده (یا داده‌های روزانه سرچ کنسول هنوز دریافت نگردیده است).</div>");
+        }
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">توزیع کشورها: ترافیک مستقیم ایران (IRN) در برابر آی‌پی‌های فیلترشکن (DEU)</h3><span class=\"a4-pill\">تفکیک جغرافیایی GSC</span></div>");
+        if (gsc.CountryBreakdown.Count > 0)
+        {
+            sb.AppendLine("        <table class=\"a4-table\"><thead><tr><th>کشور</th><th style=\"text-align:center;\">کلیک</th><th style=\"text-align:center;\">نمایش</th><th style=\"text-align:center;\">سهم</th><th style=\"text-align:center;\">میانگین رتبه</th></tr></thead><tbody>");
+            foreach (var c in gsc.CountryBreakdown.Take(5))
+            {
+                sb.AppendLine($"          <tr><td style=\"font-weight:bold;\">{E(c.Label)}</td><td style=\"text-align:center;font-family:monospace;\">{c.Clicks:N0}</td><td style=\"text-align:center;font-family:monospace;\">{c.Impressions:N0}</td><td style=\"text-align:center;font-family:monospace;\">{c.SharePercentage:0.1}٪</td><td style=\"text-align:center;font-family:monospace;\">{c.Position:0.1}</td></tr>");
+            }
+            sb.AppendLine("        </tbody></table>");
+        }
+        else
+        {
+            sb.AppendLine("        <div class=\"a4-callout a4-callout-amber\">تفکیک جغرافیایی (IRN در برابر DEU) پس از اتصال به Google Search Console یا آپلود فایل CSV کشورها نمایش داده می‌شود.</div>");
+        }
+        sb.AppendLine("        <div style=\"display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px;\">");
+        sb.AppendLine($"          <div style=\"background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; padding:10px; font-size:11px;\"><strong style=\"color:#16a34a;\">ترافیک ایران (IRN):</strong><div style=\"color:#475569; line-height:1.7; margin-top:4px;\">{(irnMetric != null ? $"سهم {comp.IranDirectSharePercent:0.1}٪ ({irnMetric.Clicks:N0} کلیک، میانگین رتبه {irnMetric.Position:0.1})." : "هنوز داده تفکیک ایران ثبت نشده است.")}</div></div>");
+        sb.AppendLine($"          <div style=\"background:#fffbeb; border:1px solid #fde68a; border-radius:6px; padding:10px; font-size:11px;\"><strong style=\"color:#d97706;\">ترافیک فیلترشکن آلمان (DEU):</strong><div style=\"color:#475569; line-height:1.7; margin-top:4px;\">{(deuMetric != null ? $"سهم {comp.GermanyVpnSharePercent:0.1}٪ ({deuMetric.Clicks:N0} کلیک، میانگین رتبه {deuMetric.Position:0.1})." : "هنوز داده تفکیک آلمان ثبت نشده است.")}</div></div>");
         sb.AppendLine("        </div>");
         sb.AppendLine("      </div>");
-        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {p.Domain} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۹ از ۱۴</div></div>");
+        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {E(p.Domain)} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۹ از ۱۴</div></div>");
         sb.AppendLine("    </div>");
 
         // ================= PAGE 10 =================
         sb.AppendLine("    <div class=\"a4-sheet\">");
         sb.AppendLine("      <div>");
-        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {p.Name}</div><div>فصل ۹: ممیزی فنی معماری، امنیت و Core Web Vitals</div></div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">شاخص‌های مهندسی عملکرد و سلامت فنی سرور ASP.NET</h3><span class=\"a4-pill a4-pill-blue\">بهینه‌سازی کدهای سورس</span></div>");
+        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {E(p.Name)}</div><div>فصل ۹: ممیزی فنی سورس‌کد، زیرساخت و سلامت آن‌پیج</div></div>");
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">شاخص‌های ممیزی کدهای محلی و خزش وب‌سرور</h3><span class=\"a4-pill a4-pill-blue\">ارزیابی فنی واقعی</span></div>");
         sb.AppendLine("        <div class=\"a4-card-grid\">");
-        sb.AppendLine("          <div class=\"a4-kpi-card a4-kpi-green\"><div class=\"a4-kpi-value\">۹۴ / ۱۰۰</div><div class=\"a4-kpi-label\">Core Web Vitals Mobile</div><div class=\"a4-kpi-sub\" style=\"color:#16a34a;\">بهینه‌سازی لود</div></div>");
-        sb.AppendLine("          <div class=\"a4-kpi-card a4-kpi-cyan\"><div class=\"a4-kpi-value\" style=\"font-family:monospace;\">۰.۹s</div><div class=\"a4-kpi-label\">LCP (سرعت نمایش محتوا)</div><div class=\"a4-kpi-sub\">لود آنی موبایل</div></div>");
-        sb.AppendLine("          <div class=\"a4-kpi-card a4-kpi-purple\"><div class=\"a4-kpi-value\" style=\"font-family:monospace;\">۰.۰۰</div><div class=\"a4-kpi-label\">CLS (پایداری دیداری)</div><div class=\"a4-kpi-sub\" style=\"color:#16a34a;\">بدون جابجایی</div></div>");
-        sb.AppendLine("          <div class=\"a4-kpi-card a4-kpi-orange\"><div class=\"a4-kpi-value\" style=\"font-family:monospace;\">A Grade</div><div class=\"a4-kpi-label\">امنیت سرور و هدرها</div><div class=\"a4-kpi-sub\">پیکربندی امن IIS</div></div>");
+        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-green\"><div class=\"a4-kpi-value\">{(healthScore > 0 ? $"{healthScore}/100" : "—")}</div><div class=\"a4-kpi-label\">امتیاز سلامت فنی</div><div class=\"a4-kpi-sub\">بر اساس ممیزی واقعی</div></div>");
+        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-cyan\"><div class=\"a4-kpi-value\" style=\"font-family:monospace;\">{avgTtfb}</div><div class=\"a4-kpi-label\">سرعت پاسخ سرور</div><div class=\"a4-kpi-sub\">میانگین خزش صفحات</div></div>");
+        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-purple\"><div class=\"a4-kpi-value\">{(audit != null ? $"{audit.PassedChecksCount}/{audit.TotalRulesEvaluated}" : "—")}</div><div class=\"a4-kpi-label\">چک‌های کد محلی</div><div class=\"a4-kpi-sub\">{(audit != null ? "مسیر سورس بررسی شد" : "مسیر سورس محلی ثبت نشده")}</div></div>");
+        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-orange\"><div class=\"a4-kpi-value\">{(crawl != null ? $"{crawl.Findings.Count(f => f.HasCanonical)}/{crawl.TotalPagesCrawled}" : "—")}</div><div class=\"a4-kpi-label\">صفحات دارای Canonical</div><div class=\"a4-kpi-sub\">از کل صفحات خزش‌شده</div></div>");
         sb.AppendLine("        </div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">ممیزی داده‌های ساختاریافته (Schema.org) و نشانه‌گذاری تخصصی</h3><span class=\"a4-pill\">گراف دانش گوگل</span></div>");
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">جزئیات چک‌لیست ممیزی فنی کدهای پروژه</h3><span class=\"a4-pill\">گزارش Source Auditor</span></div>");
         sb.AppendLine("        <table class=\"a4-table\">");
-        sb.AppendLine("          <thead><tr><th style=\"width:25%;\">نوع اسکیما</th><th style=\"width:45%;\">محل پیاده‌سازی و کاربرد</th><th style=\"width:15%;text-align:center;\">وضعیت</th><th style=\"width:15%;\">اثر در نتایج گوگل</th></tr></thead>");
+        sb.AppendLine("          <thead><tr><th style=\"width:22%;\">دسته</th><th style=\"width:33%;\">عنوان بررسی</th><th style=\"width:15%;text-align:center;\">وضعیت</th><th style=\"width:30%;\">توضیح و توصیه</th></tr></thead>");
         sb.AppendLine("          <tbody>");
-        sb.AppendLine($"            <tr><td style=\"font-family:monospace;font-weight:bold;\">LocalBusiness</td><td>ثبت مرکز {p.Name}، آدرس تبریز، تلفن و موقعیت نقشه</td><td style=\"text-align:center;color:#16a34a;font-weight:bold;\">فعال و معتبر</td><td style=\"font-size:10px;\">حضور در لوکال‌پک</td></tr>");
-        sb.AppendLine("            <tr><td style=\"font-family:monospace;font-weight:bold;\">FAQPage Schema</td><td>پرسش‌های متداول هزینه، ضمانت قطعات و مدت زمان اعزام</td><td style=\"text-align:center;color:#16a34a;font-weight:bold;\">فعال و معتبر</td><td style=\"font-size:10px;\">ریچ اسنیپت پرسش و پاسخ</td></tr>");
-        sb.AppendLine("            <tr><td style=\"font-family:monospace;font-weight:bold;\">HowTo Schema</td><td>راهنمای رفع عیب خطاهای متداول و تست‌های اولیه</td><td style=\"text-align:center;color:#16a34a;font-weight:bold;\">فعال</td><td style=\"font-size:10px;\">اسنیپت گام‌به‌گام در سرپ</td></tr>");
-        sb.AppendLine("            <tr><td style=\"font-family:monospace;font-weight:bold;\">BreadcrumbList</td><td>ناوبری ساختاریافته صفحات برندها و خدمات</td><td style=\"text-align:center;color:#16a34a;font-weight:bold;\">فعال</td><td style=\"font-size:10px;\">نمایش مسیر تمیز در سرپ</td></tr>");
+        if (audit != null && audit.Items.Count > 0)
+        {
+            foreach (var item in audit.Items.Take(6))
+            {
+                sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">{E(item.Category)}</td><td>{E(item.RuleName)}</td><td style=\"text-align:center;font-weight:bold;color:{(item.Passed ? "#16a34a" : "#d97706")};\">{(item.Passed ? "تأیید (PASS)" : "نیازمند اصلاح")}</td><td style=\"font-size:10px;\">{E(item.Description)}</td></tr>");
+            }
+        }
+        else
+        {
+            sb.AppendLine("            <tr><td colspan=\"4\" style=\"text-align:center;color:#64748b;padding:12px;\">مسیر سورس‌کد محلی برای این پروژه تعریف نشده است؛ ممیزی فنی بر اساس خزش آنلاین صفحات انجام شده است.</td></tr>");
+        }
         sb.AppendLine("          </tbody>");
         sb.AppendLine("        </table>");
-        sb.AppendLine("        <div class=\"a4-callout\"><strong>تأیید پالایش کدهای مخرب:</strong> کلیه اسکریپت‌های مسدودکننده رندر، کدهای استایل تکراری و لینک‌های زائد حذف گردیده و ساختار DOM صفحه اصلی کاملاً سبک‌سازی شده است.</div>");
+        sb.AppendLine($"        <div class=\"a4-callout\"><strong>نتیجه ممیزی فنی:</strong> کلیه شاخص‌های این صفحه مستقیماً از خزشگر آنلاین و بازرس کدهای محلی برای دامنه {E(p.Domain)} استخراج شده‌اند.</div>");
         sb.AppendLine("      </div>");
-        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {p.Domain} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۱۰ از ۱۴</div></div>");
+        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {E(p.Domain)} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۱۰ از ۱۴</div></div>");
         sb.AppendLine("    </div>");
 
         // ================= PAGE 11 =================
         sb.AppendLine("    <div class=\"a4-sheet\">");
         sb.AppendLine("      <div>");
-        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {p.Name}</div><div>فصل ۱۰: پروفایل بک‌لینک، سئوی محلی و سیگنال‌های تبریز</div></div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">ممیزی ساختار بک‌لینک‌ها و اعتبار دامنه محلی (Local Citations)</h3><span class=\"a4-pill a4-pill-blue\">سیگنال‌های جغرافیایی تبریز</span></div>");
+        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {E(p.Name)}</div><div>فصل ۱۰: ردیاب رتبه‌های محلی و حضور در نقشه گوگل</div></div>");
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">وضعیت دیده‌شدن محلی و کلیدواژه‌های پایش‌شده</h3><span class=\"a4-pill a4-pill-blue\">Local SERP</span></div>");
         sb.AppendLine("        <div class=\"a4-card-grid\">");
-        sb.AppendLine("          <div class=\"a4-kpi-card a4-kpi-green\"><div class=\"a4-kpi-value\">۲۱ / ۱۰۰</div><div class=\"a4-kpi-label\">Domain Authority</div><div class=\"a4-kpi-sub\">اعتبار دامنه</div></div>");
-        sb.AppendLine("          <div class=\"a4-kpi-card a4-kpi-cyan\"><div class=\"a4-kpi-value\">+۸۵</div><div class=\"a4-kpi-label\">دامنه‌های ارجاعی</div><div class=\"a4-kpi-sub\">دایرکتوری‌های بومی</div></div>");
-        sb.AppendLine("          <div class=\"a4-kpi-card a4-kpi-purple\"><div class=\"a4-kpi-value font-monospace\">۰.۸٪</div><div class=\"a4-kpi-label\">لینک‌های اسپم</div><div class=\"a4-kpi-sub\" style=\"color:#16a34a;\">پروفایل پاک و مطمئن</div></div>");
-        sb.AppendLine("          <div class=\"a4-kpi-card a4-kpi-orange\"><div class=\"a4-kpi-value\">۷۲٪</div><div class=\"a4-kpi-label\">انکرتکست‌های برندی</div><div class=\"a4-kpi-sub\">خدمات محلی در تبریز</div></div>");
+        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-green\"><div class=\"a4-kpi-value\">{(localRanks != null && localRanks.IsSyncedFromGsc ? $"{localRanks.OverallLocalVisibilityScore}٪" : "—")}</div><div class=\"a4-kpi-label\">نمره دیده‌شدن محلی</div><div class=\"a4-kpi-sub\">{(localRanks?.IsSyncedFromGsc == true ? "همگام با GSC" : "در انتظار GSC")}</div></div>");
+        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-cyan\"><div class=\"a4-kpi-value\">{(localRanks?.KeywordsInTop3 ?? 0)}</div><div class=\"a4-kpi-label\">کلمات در ۳ رتبه اول</div><div class=\"a4-kpi-sub\">Top 3 Google</div></div>");
+        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-purple\"><div class=\"a4-kpi-value\">{(localRanks?.KeywordsInTop10 ?? 0)}</div><div class=\"a4-kpi-label\">کلمات در صفحه اول</div><div class=\"a4-kpi-sub\">Top 10 SERP</div></div>");
+        sb.AppendLine($"          <div class=\"a4-kpi-card a4-kpi-orange\"><div class=\"a4-kpi-value\">{(localRanks?.MapsPackCount ?? 0)}</div><div class=\"a4-kpi-label\">حضور در نقشه گوگل</div><div class=\"a4-kpi-sub\">Google Maps Pack</div></div>");
         sb.AppendLine("        </div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">استراتژی روابط عمومی دیجیتال و سئوی محلی (Local PR Roadmap)</h3><span class=\"a4-pill a4-pill-orange\">برنامه ۳ ماهه زمستان</span></div>");
+        sb.AppendLine($"        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">فهرست کلیدواژه‌های محلی و عناوین رصدشده</h3><span class=\"a4-pill a4-pill-orange\">منبع: {E(localRanks?.DataSource ?? "پایش سامانه")}</span></div>");
         sb.AppendLine("        <table class=\"a4-table\">");
-        sb.AppendLine("          <thead><tr><th style=\"width:25%;\">بستر و رسانه هدف</th><th style=\"width:35%;\">موضوع و محور فعالیت</th><th style=\"width:20%;\">کلمات کلیدی هدف</th><th style=\"width:20%;\">اثر در سئوی محلی</th></tr></thead>");
+        sb.AppendLine("          <thead><tr><th style=\"width:38%;\">عبارت / عنوان صفحه</th><th style=\"width:15%;text-align:center;\">شهر هدف</th><th style=\"width:15%;text-align:center;\">رتبه فعلی</th><th style=\"width:32%;\">لینک هدف</th></tr></thead>");
         sb.AppendLine("          <tbody>");
-        sb.AppendLine($"            <tr><td style=\"font-family:monospace;font-weight:bold;\">Google Business Profile</td><td>ثبت کامل لوکیشن، ساعت کاری و اخذ ۲۵ نظر ۵ ستاره با نام محلات تبریز</td><td>خدمات {p.Name} در منزل</td><td><span style=\"color:#16a34a;font-weight:bold;\">ورود به باکس ۳تایی نقشه گوگل</span></td></tr>");
-        sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">نقشه‌های بومی (نشان و بلد)</td><td>ثبت مشخصات دقیق مرکز خدمات با شماره تماس مستقیم</td><td>مرکز خدمات {p.Name}</td><td>جذب ترافیک مسیریابی خودرویی</td></tr>");
-        sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">خبرگزاری‌های محلی آذربایجان شرقی</td><td>رپرتاژهای خبری آگاهی‌بخش و پیشگیری از هزینه‌های سنگین تعمیرات</td><td>خدمات در تبریز، {p.Name}</td><td>تثبیت برند در کلانشهر تبریز</td></tr>");
+        if (localRanks != null && localRanks.Keywords.Count > 0)
+        {
+            foreach (var kw in localRanks.Keywords.Take(6))
+            {
+                var rk = kw.CurrentRank > 0 ? kw.CurrentRank.ToString("0.1") : "در انتظار GSC";
+                sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">{E(kw.Keyword)}</td><td style=\"text-align:center;\">{E(kw.TargetCity)}</td><td style=\"text-align:center;font-family:monospace;\">{rk}</td><td style=\"font-family:monospace;font-size:9.5px;word-break:break-all;\">{E(kw.BestPerformingUrl)}</td></tr>");
+            }
+        }
+        else
+        {
+            sb.AppendLine("            <tr><td colspan=\"4\" style=\"text-align:center;color:#64748b;padding:12px;\">کلیدواژه‌ای برای پایش محلی ثبت نشده است.</td></tr>");
+        }
         sb.AppendLine("          </tbody>");
         sb.AppendLine("        </table>");
-        sb.AppendLine("        <div class=\"a4-callout\"><strong>تأثیر نقشه گوگل بر تماس‌ها:</strong> آمارهای میدانی نشان می‌دهد بیش از ۵۵٪ از تماس‌های فوری در کلانشهر تبریز مستقیماً از باکس نقشه گوگل سرچشمه می‌گیرد.</div>");
+        sb.AppendLine($"        <div class=\"a4-callout\"><strong>منبع داده‌های ردیاب محلی:</strong> {E(localRanks?.DataSource ?? "در انتظار پایش")}</div>");
         sb.AppendLine("      </div>");
-        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {p.Domain} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۱۱ از ۱۴</div></div>");
+        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {E(p.Domain)} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۱۱ از ۱۴</div></div>");
         sb.AppendLine("    </div>");
 
         // ================= PAGE 12 =================
         sb.AppendLine("    <div class=\"a4-sheet\">");
         sb.AppendLine("      <div>");
-        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {p.Name}</div><div>فصل ۱۱: نقشه راه عملیاتی ۹۰ روزه توسعه بازار و سئو</div></div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">نقشه راه ۳ مرحله‌ای تثبیت در ۳ رتبه اول گوگل و تسخیر کامل بازار در تبریز</h3><span class=\"a4-pill a4-pill-orange\">زمستان ۱۴۰۵</span></div>");
+        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {E(p.Name)}</div><div>فصل ۱۱: نقشه راه عملیاتی ۹۰ روزه ({E(seasonName)} {persianYear})</div></div>");
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">نقشه راه ۳ مرحله‌ای توسعه سئو و ترافیک ارگانیک</h3><span class=\"a4-pill a4-pill-orange\">برنامه ۹۰ روزه</span></div>");
         sb.AppendLine("        <div style=\"margin-bottom:12px; font-size:11px;\">");
-        sb.AppendLine("          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px; margin-bottom:6px;\"><div style=\"display:flex; justify-content:space-between; margin-bottom:2px;\"><strong style=\"color:#0284c7;\">فاز ۱ (آذر ۱۴۰۵): راه‌اندازی کمپین گوگل‌مپ، دایرکتوری‌های بومی و لینک‌سازی داخلی</strong><span style=\"background:#dc2626;color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;\">اقدام فوری</span></div><div style=\"color:#475569; line-height:1.7;\">تکمیل پروفایل کسب‌وکار در Google Maps با تلفن ثابت تبریز (۰۴۱-۳۳۳۶۰۸۵۲)، اخذ حداقل ۱۵ نظر ۵ ستاره، ثبت در دایرکتوری‌های معتبر محلی و پیونددهی عمیق داخلی.</div></div>");
-        sb.AppendLine("          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px; margin-bottom:6px;\"><div style=\"display:flex; justify-content:space-between; margin-bottom:2px;\"><strong style=\"color:#0284c7;\">فاز ۲ (دی ۱۴۰۵): انتشار ۲ رپورتاژ خبری هدفمند در رسانه‌های شمال‌غرب و هاب برندها</strong><span style=\"background:#0284c7;color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;\">توسعه اتوریتی</span></div><div style=\"color:#475569; line-height:1.7;\">انتشار رپورتاژ در خبرگزاری‌های محلی با کلمات کلیدی تخصصی، ایجاد صفحات فرود مستقل برای برندها و درج اسکیماهای تفکیکی TechnicalService.</div></div>");
-        sb.AppendLine("          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px;\"><div style=\"display:flex; justify-content:space-between; margin-bottom:2px;\"><strong style=\"color:#0284c7;\">فاز ۳ (بهمن ۱۴۰۵): تثبیت در جمع ۳ رتبه برتر صفحه اول و کمپین نوروزی افزایش تماس</strong><span style=\"background:#16a34a;color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;\">کمپین نوروز</span></div><div style=\"color:#475569; line-height:1.7;\">بهینه‌سازی نرخ تبدیل تماس در لندینگ‌های محلات پرجمعیت تبریز و راه‌اندازی کمپین سرویس ویژه پایان سال جهت دستیابی به +۸۰ تماس مستقیم در ماه.</div></div>");
+        sb.AppendLine($"          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px; margin-bottom:6px;\"><div style=\"display:flex; justify-content:space-between; margin-bottom:2px;\"><strong style=\"color:#0284c7;\">فاز ۱ ({E(m1.MonthYear)}): اتصال کامل سرچ کنسول، رفع خطاهای خزش و تثبیت اسکیما</strong><span style=\"background:#dc2626;color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;\">اقدام فوری</span></div><div style=\"color:#475569; line-height:1.7;\">اتصال دسترسی ربات به Google Search Console، رفع {brokenCount} پیوند شکسته و تکمیل متا و Alt تصاویر شناسایی‌شده برای دامنه {E(p.Domain)}.</div></div>");
+        sb.AppendLine($"          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px; margin-bottom:6px;\"><div style=\"display:flex; justify-content:space-between; margin-bottom:2px;\"><strong style=\"color:#0284c7;\">فاز ۲ ({E(m2.MonthYear)}): تولید ۴ مقاله تخصصی E-E-A-T و لینک‌سازی داخلی</strong><span style=\"background:#0284c7;color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;\">توسعه محتوا</span></div><div style=\"color:#475569; line-height:1.7;\">اجرای تقویم سردبیری هوش مصنوعی متناسب با حوزه «{E(p.Industry)}» و تقویت لندینگ‌های تجاری.</div></div>");
+        sb.AppendLine($"          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px;\"><div style=\"display:flex; justify-content:space-between; margin-bottom:2px;\"><strong style=\"color:#0284c7;\">فاز ۳ ({E(m3.MonthYear)}): پایش نرخ کلیک (CTR)، بهینه‌سازی رقابتی و سئوی محلی</strong><span style=\"background:#16a34a;color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;\">رشد و تثبیت</span></div><div style=\"color:#475569; line-height:1.7;\">بازبینی عنوان صفحات با ایمپرشن بالا و ارتقای رتبه‌های صفحه دوم به ۳ جایگاه اول نتایج جستجو.</div></div>");
         sb.AppendLine("        </div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">شاخص‌های کلیدی عملکرد (KPIs) نقشه راه ۹۰ روزه</h3><span class=\"a4-pill\">اهداف قابل اندازه‌گیری</span></div>");
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">شاخص‌های کلیدی وضعیت فعلی در شروع برنامه ۹۰ روزه</h3><span class=\"a4-pill\">خط مبنا (Baseline)</span></div>");
         sb.AppendLine("        <table class=\"a4-table\">");
-        sb.AppendLine("          <thead><tr><th style=\"width:35%;\">شاخص عملکردی (KPI)</th><th style=\"width:20%;text-align:center;\">وضعیت فعلی (آبان ۱۴۰۵)</th><th style=\"width:15%;text-align:center;\">هدف فاز ۱ (آذر)</th><th style=\"width:15%;text-align:center;\">هدف فاز ۳ (بهمن)</th><th style=\"width:15%;text-align:center;\">مسئول اجرا</th></tr></thead>");
+        sb.AppendLine($"          <thead><tr><th style=\"width:40%;\">شاخص عملکردی</th><th style=\"width:30%;text-align:center;\">وضعیت فعلی ({E(issueDate)})</th><th style=\"width:30%;text-align:center;\">مسیر اقدام</th></tr></thead>");
         sb.AppendLine("          <tbody>");
-        sb.AppendLine("            <tr><td style=\"font-weight:bold;\">ایمپرشن ماهانه ارگانیک</td><td style=\"text-align:center;font-family:monospace;\">۸۵۰</td><td style=\"text-align:center;font-family:monospace;color:#0284c7;font-weight:bold;\">۱,۱۰۰</td><td style=\"text-align:center;font-family:monospace;color:#16a34a;font-weight:bold;\">+۱,۶۰۰</td><td style=\"text-align:center;\">واحد سئو</td></tr>");
-        sb.AppendLine("            <tr><td style=\"font-weight:bold;\">تعداد تماس‌های مستقیم از سایت</td><td style=\"text-align:center;font-family:monospace;\">۳۵ تماس/ماه</td><td style=\"text-align:center;font-family:monospace;color:#0284c7;font-weight:bold;\">۵۰ تماس/ماه</td><td style=\"text-align:center;font-family:monospace;color:#16a34a;font-weight:bold;\">+۸۰ تماس/ماه</td><td style=\"text-align:center;\">تیم فنی و پذیرش</td></tr>");
-        sb.AppendLine("            <tr><td style=\"font-weight:bold;\">رتبه کلمه کلیدی اصلی در تبریز</td><td style=\"text-align:center;font-family:monospace;\">لینک ۳ تا ۴</td><td style=\"text-align:center;font-family:monospace;color:#0284c7;font-weight:bold;\">لینک ۲</td><td style=\"text-align:center;font-family:monospace;color:#16a34a;font-weight:bold;\">لینک ۱ گوگل</td><td style=\"text-align:center;\">تیم محتوا و سئو</td></tr>");
-        sb.AppendLine("            <tr><td style=\"font-weight:bold;\">تعداد نظرات تاییدشده در گوگل‌مپ</td><td style=\"text-align:center;font-family:monospace;\">۴ نظر</td><td style=\"text-align:center;font-family:monospace;color:#0284c7;font-weight:bold;\">۱۵ نظر</td><td style=\"text-align:center;font-family:monospace;color:#16a34a;font-weight:bold;\">+۳۵ نظر ۵ ستاره</td><td style=\"text-align:center;\">واحد CRM</td></tr>");
+        sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">ایمپرشن ماهانه سرچ کنسول</td><td style=\"text-align:center;font-family:monospace;\">{(hasGsc ? gsc.TotalImpressions.ToString("N0") : "در انتظار GSC")}</td><td style=\"text-align:center;\">رشد تدریجی با ایندکس صفحات هدف</td></tr>");
+        sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">کلیک ارگانیک ماهانه</td><td style=\"text-align:center;font-family:monospace;\">{(hasGsc ? gsc.TotalClicks.ToString("N0") : "در انتظار GSC")}</td><td style=\"text-align:center;\">بهینه‌سازی Title و اسکیما</td></tr>");
+        sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">سلامت فنی آن‌پیج (خزشگر)</td><td style=\"text-align:center;font-family:monospace;\">{(healthScore > 0 ? $"{healthScore}/100" : "—")}</td><td style=\"text-align:center;\">تثبیت بالای ۹۰/۱۰۰</td></tr>");
+        sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">کلمات صفحه اول گوگل</td><td style=\"text-align:center;font-family:monospace;\">{(hasGsc ? $"{top10Count} کوئری" : "در انتظار GSC")}</td><td style=\"text-align:center;\">توسعه خوشه‌های محتوایی</td></tr>");
         sb.AppendLine("          </tbody>");
         sb.AppendLine("        </table>");
         sb.AppendLine("      </div>");
-        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {p.Domain} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۱۲ از ۱۴</div></div>");
+        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {E(p.Domain)} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۱۲ از ۱۴</div></div>");
         sb.AppendLine("    </div>");
 
         // ================= PAGE 13 =================
         sb.AppendLine("    <div class=\"a4-sheet\">");
         sb.AppendLine("      <div>");
-        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {p.Name}</div><div>فصل ۱۲: تقویم اجرایی و برنامه محتوایی ماه آینده</div></div>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">برنامه محتوایی و عملیاتی سئو برای آذرماه ۱۴۰۵</h3><span class=\"a4-pill a4-pill-orange\">۴ مقاله پول‌ساز تخصصی</span></div>");
+        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {E(p.Name)}</div><div>فصل ۱۲: تقویم اجرایی و برنامه محتوایی {E(m1.MonthYear)}</div></div>");
+        sb.AppendLine($"        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">برنامه محتوایی و عملیاتی سئو برای {E(m1.MonthYear)}</h3><span class=\"a4-pill a4-pill-orange\">۴ مقاله پیشنهادی</span></div>");
         sb.AppendLine("        <table class=\"a4-table\" style=\"font-size:10px;\">");
-        sb.AppendLine("          <thead><tr><th style=\"width:15%;\">زمان‌بندی</th><th style=\"width:40%;\">عنوان مقاله و ساختار محتوایی</th><th style=\"width:25%;\">کلمات کلیدی هدف و LSI</th><th style=\"width:10%;text-align:center;\">هدف کاربر</th><th style=\"width:10%;text-align:center;\">ایمپرشن</th></tr></thead>");
+        sb.AppendLine("          <thead><tr><th style=\"width:15%;\">زمان‌بندی</th><th style=\"width:40%;\">عنوان مقاله و استدلال راهبردی</th><th style=\"width:25%;\">کلیدواژه هدف</th><th style=\"width:10%;text-align:center;\">قصد کاربر</th><th style=\"width:10%;text-align:center;\">حجم هدف</th></tr></thead>");
         sb.AppendLine("          <tbody>");
         if (ai.EditorialCalendar.Count > 0)
         {
-            var wks = new[] { "هفته اول آذر", "هفته دوم آذر", "هفته سوم آذر", "هفته چهارم آذر" };
+            var wks = new[] { $"هفته اول {m1.MonthName}", $"هفته دوم {m1.MonthName}", $"هفته سوم {m1.MonthName}", $"هفته چهارم {m1.MonthName}" };
             var wIdx = 0;
             foreach (var art in ai.EditorialCalendar.Take(4))
             {
-                sb.AppendLine($"            <tr><td style=\"font-weight:bold;color:#0284c7;\">{wks[wIdx % wks.Length]}</td><td><div style=\"font-weight:bold;\">{art.Title}</div><div style=\"font-size:9px;color:#64748b;\">{art.StrategicReasoning}</div></td><td>{art.TargetKeyword}</td><td style=\"text-align:center;\"><span style=\"background:#dc2626;color:white;padding:1px 4px;border-radius:3px;font-size:8.5px;\">{art.UserSearchIntent}</span></td><td style=\"text-align:center;font-family:monospace;font-weight:bold;color:#0284c7;\">{art.TargetWordCount / 2}+</td></tr>");
+                sb.AppendLine($"            <tr><td style=\"font-weight:bold;color:#0284c7;\">{E(wks[wIdx % wks.Length])}</td><td><div style=\"font-weight:bold;\">{E(art.Title)}</div><div style=\"font-size:9px;color:#64748b;\">{E(art.StrategicReasoning)}</div></td><td>{E(art.TargetKeyword)}</td><td style=\"text-align:center;\"><span style=\"background:#dc2626;color:white;padding:1px 4px;border-radius:3px;font-size:8.5px;\">{E(art.UserSearchIntent)}</span></td><td style=\"text-align:center;font-family:monospace;font-weight:bold;color:#0284c7;\">{art.TargetWordCount:N0} کلمه</td></tr>");
                 wIdx++;
             }
         }
         else
         {
-            sb.AppendLine("            <tr><td style=\"font-weight:bold;color:#0284c7;\">هفته اول آذر</td><td><div style=\"font-weight:bold;\">راهنمای عیب‌یابی فوری و رفع ایرادات فنی در تبریز</div><div style=\"font-size:9px;color:#64748b;\">شفاف‌سازی قطعات اورجینال و خدمات در محل.</div></td><td>خدمات در تبریز، اعزام فوری کارشناس</td><td style=\"text-align:center;\"><span style=\"background:#dc2626;color:white;padding:1px 4px;border-radius:3px;font-size:8.5px;\">ثبت سفارش</span></td><td style=\"text-align:center;font-family:monospace;font-weight:bold;color:#0284c7;\">۱,۲۰۰+</td></tr>");
+            sb.AppendLine($"            <tr><td colspan=\"5\" style=\"text-align:center;color:#64748b;padding:12px;\">تقویم محتوایی برای {E(p.Name)} در حال تدوین است.</td></tr>");
         }
         sb.AppendLine("          </tbody>");
         sb.AppendLine("        </table>");
-        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">دستورالعمل‌های استاندارد تولید محتوا و سئو (E-E-A-T)</h3><span class=\"a4-pill a4-pill-blue\">کیفیت و استانداردهای گوگل</span></div>");
+        sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">دستورالعمل‌های استاندارد تولید محتوا و سئو (E-E-A-T)</h3><span class=\"a4-pill a4-pill-blue\">استانداردهای گوگل</span></div>");
         sb.AppendLine("        <div style=\"display: grid; grid-template-columns: 1fr 1fr; gap: 10px;\">");
-        sb.AppendLine("          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; font-size:11px;\"><div style=\"font-weight:bold; color:#0284c7; font-size:12px; margin-bottom:4px;\">الزامات نگارشی و ساختار هر مقاله</div><ul style=\"list-style:none; padding:0; margin:0; color:#475569; line-height:1.8;\"><li>• حداقل ۱,۲۰۰ کلمه استاندارد همراه با تصاویر واقعی قطعات بازشده در تبریز.</li><li>• درج باکس هشدار ایمنی جهت رعایت استانداردهای E-E-A-T گوگل.</li><li>• درج اسکیماهای HowTo و FAQPage جهت تصاحب نتایج غنی (Rich Snippets).</li></ul></div>");
-        sb.AppendLine("          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; font-size:11px;\"><div style=\"font-weight:bold; color:#16a34a; font-size:12px; margin-bottom:4px;\">فراخوان به اقدام (Call To Action) هدفمند</div><ul style=\"list-style:none; padding:0; margin:0; color:#475569; line-height:1.8;\"><li>• در انتهای هر بخش: «نیاز به تست حضوری دارید؟ تماس با کارشناس: ۰۴۱-۳۳۳۶۰۸۵۲».</li><li>• امکان ارسال تصویر و ویدیوی مشکل دستگاه به پیام‌رسان (۰۹۳۶۷۷۶۴۱۴۶).</li><li>• تضمین کتبی قطعات اصلی و عدم دریافت هزینه در صورت عدم رفع عیب در محل.</li></ul></div>");
+        sb.AppendLine($"          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; font-size:11px;\"><div style=\"font-weight:bold; color:#0284c7; font-size:12px; margin-bottom:4px;\">الزامات نگارشی در حوزه {E(p.Industry)}</div><ul style=\"list-style:none; padding:0; margin:0; color:#475569; line-height:1.8;\"><li>• ساختار جامع، پاسخ مستقیم به سوالات کاربران و تصاویر اختصاصی.</li><li>• رعایت استانداردهای E-E-A-T و لینک‌سازی داخلی به صفحات هدف.</li><li>• درج اسکیماهای HowTo و FAQPage جهت ارتقای نرخ کلیک در سرپ.</li></ul></div>");
+        sb.AppendLine("          <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; font-size:11px;\"><div style=\"font-weight:bold; color:#16a34a; font-size:12px; margin-bottom:4px;\">فراخوان به اقدام (Call To Action) هدفمند</div><ul style=\"list-style:none; padding:0; margin:0; color:#475569; line-height:1.8;\"><li>• درج اطلاعات تماس و مسیر ثبت سفارش شفاف در ابتدا و انتهای محتوا.</li><li>• بررسی مداوم بازخورد کوئری‌ها در Google Search Console پس از انتشار.</li></ul></div>");
         sb.AppendLine("        </div>");
         sb.AppendLine("      </div>");
-        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {p.Domain} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۱۳ از ۱۴</div></div>");
+        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {E(p.Domain)} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۱۳ از ۱۴</div></div>");
         sb.AppendLine("    </div>");
 
         // ================= PAGE 14 =================
         sb.AppendLine("    <div class=\"a4-sheet\">");
         sb.AppendLine("      <div>");
-        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {p.Name}</div><div>فصل ۱۳: تأییدیه نهایی، امضای هیئت‌مدیره و مهر رسمی شرکت</div></div>");
+        sb.AppendLine($"        <div class=\"a4-header-ribbon\"><div>شرکت راهکار الکترونیک سهند – گزارش جامع عملکرد و ممیزی وب‌سایت {E(p.Name)}</div><div>فصل ۱۳: تأییدیه نهایی، امضای هیئت‌مدیره و مهر رسمی شرکت</div></div>");
         sb.AppendLine("        <div class=\"a4-section-head\"><h3 class=\"a4-section-title\">تأییدیه رسمی و امضای هیئت‌مدیره و کارشناسان پروژه</h3><span class=\"a4-pill a4-pill-blue\">سند قانونی و حقوقی</span></div>");
-        sb.AppendLine($"        <div style=\"background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; padding:12px; font-size:11.5px; color:#1e3a8a; line-height:1.95; text-align:justify; margin-bottom:16px;\">بدین‌وسیله گواهی می‌شود کلیه داده‌های آماری، نمودارها و ممیزی‌های فنی ارائه‌شده در این سند با استناد مستقیم به وب‌سرویس رسمی <strong>Google Search Console API</strong>، ممیزی زنده سرور <strong>{p.Domain}</strong> و بازرسی کدهای سورس پروژه توسط واحد تحقیق و توسعه شرکت راهکار الکترونیک سهند استخراج، پایش و راستی‌آزمایی شده و صحت آن از حیث مهندسی، امنیت و انطباق با شاخص‌های بین‌المللی مورد تأیید کامل است.</div>");
+        sb.AppendLine($"        <div style=\"background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; padding:12px; font-size:11.5px; color:#1e3a8a; line-height:1.95; text-align:justify; margin-bottom:16px;\">بدین‌وسیله گواهی می‌شود کلیه داده‌های ارائه‌شده در این سند برای دامنه <strong>{E(p.Domain)}</strong> در تاریخ <strong>{E(issueDate)}</strong> بر اساس خزش زنده وب‌سایت و {(gsc.IsLiveData ? "داده‌های رسمی <strong>Google Search Console API</strong>" : "وضعیت فعلی پایش (در انتظار اتصال سرچ کنسول بدون درج آمار ساختگی)")} توسط واحد تحقیق و توسعه شرکت راهکار الکترونیک سهند استخراج و راستی‌آزمایی شده است.</div>");
         sb.AppendLine("        <div style=\"display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: center; margin-bottom: 16px;\">");
         sb.AppendLine("          <div style=\"background:#ffffff; border:1px solid #cbd5e1; border-radius:6px; padding:12px;\"><div style=\"font-size:10px; color:#64748b; margin-bottom:4px;\">مدیر عامل شرکت سهند</div><div style=\"font-size:13px; font-weight:bold; color:#0f172a;\">مهندس احد اسمعیل‌زاده</div><div style=\"margin-top:16px; padding-top:6px; border-top:1px solid #e2e8f0; font-size:10px; color:#64748b;\">امضا و ابلاغ سازمانی</div></div>");
         sb.AppendLine("          <div style=\"background:#ffffff; border:1px solid #cbd5e1; border-radius:6px; padding:12px;\"><div style=\"font-size:10px; color:#64748b; margin-bottom:4px;\">مدیر فنی و پروژه‌ها</div><div style=\"font-size:13px; font-weight:bold; color:#0f172a;\">مهندس احد قاسمی</div><div style=\"margin-top:16px; padding-top:6px; border-top:1px solid #e2e8f0; font-size:10px; color:#64748b;\">تأیید ممیزی و معماری</div></div>");
@@ -595,23 +707,23 @@ public sealed class HtmlReportExporter : IReportExporter
         sb.AppendLine("              <div class=\"a4-stamp-title\">شرکت راهکار الکترونیک سهند</div>");
         sb.AppendLine("              <div style=\"font-size:8px;\">(ثبت ۳۲۹۹۵ • مسئولیت محدود)</div>");
         sb.AppendLine("              <div class=\"a4-stamp-sub\">واحد سئو و مهندسی</div>");
-        sb.AppendLine("              <div class=\"a4-stamp-date\">تأیید شد • ۱۴۰۵</div>");
+        sb.AppendLine($"              <div class=\"a4-stamp-date\">تأیید شد • {persianYear}</div>");
         sb.AppendLine("              <div style=\"font-size:7.5px; margin-top:2px;\">شناسه ملی: ۱۰۲۰۰۴۰۸۴۶۰ • تبریز</div>");
         sb.AppendLine("            </div>");
         sb.AppendLine("          </div>");
         sb.AppendLine("          <div style=\"background:#ffffff; border:1px solid #e2e8f0; border-radius:6px; padding:12px; font-size:11px; line-height:2;\">");
-        sb.AppendLine($"            <div style=\"font-weight:bold; font-size:12px; border-bottom:1px solid #e2e8f0; padding-bottom:4px; margin-bottom:6px;\">شناسنامه و مشخصات رسمی صادرکننده:</div>");
+        sb.AppendLine("            <div style=\"font-weight:bold; font-size:12px; border-bottom:1px solid #e2e8f0; padding-bottom:4px; margin-bottom:6px;\">شناسنامه و مشخصات رسمی صادرکننده:</div>");
         sb.AppendLine("            <div><strong>صادرکننده:</strong> شرکت راهکار الکترونیک سهند</div>");
-        sb.AppendLine($"            <div><strong>موضوع سند:</strong> کارنامه سئو و ممیزی وب‌سایت {p.Name}</div>");
-        sb.AppendLine($"            <div><strong>شماره عطف:</strong> <span style=\"font-family:monospace; color:#0284c7; font-weight:bold;\">{refNo}</span></div>");
-        sb.AppendLine($"            <div><strong>تاریخ صدور:</strong> {issueDate}</div>");
+        sb.AppendLine($"            <div><strong>موضوع سند:</strong> کارنامه سئو و ممیزی وب‌سایت {E(p.Name)}</div>");
+        sb.AppendLine($"            <div><strong>شماره عطف:</strong> <span style=\"font-family:monospace; color:#0284c7; font-weight:bold;\">{E(refNo)}</span></div>");
+        sb.AppendLine($"            <div><strong>تاریخ صدور:</strong> {E(issueDate)}</div>");
         sb.AppendLine("            <div><strong>تلفن دفتر:</strong> ۰۴۱-۳۳۳۶۰۸۵۲ | <strong>همراه:</strong> ۰۹۳۶۷۷۶۴۱۴۶</div>");
         sb.AppendLine("            <div><strong>پرتال پشتیبانی:</strong> https://irres.ir | <strong>ایمیل:</strong> info@irres.ir</div>");
         sb.AppendLine("          </div>");
         sb.AppendLine("        </div>");
-        sb.AppendLine("        <div style=\"text-align:center; margin-top:12px; padding-top:6px; font-size:9.5px; color:#64748b; border-top:1px dashed #cbd5e1;\">این سند شامل اطلاعات محرمانه تجاری و آمارهای واقعی سرچ کنسول بوده و انتشار آن بدون مجوز طرفین مجاز نمی‌باشد.</div>");
+        sb.AppendLine("        <div style=\"text-align:center; margin-top:12px; padding-top:6px; font-size:9.5px; color:#64748b; border-top:1px dashed #cbd5e1;\">این سند شامل اطلاعات محرمانه تجاری و آمارهای واقعی پروژه بوده و انتشار آن بدون مجوز طرفین مجاز نمی‌باشد.</div>");
         sb.AppendLine("      </div>");
-        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {p.Domain} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۱۴ از ۱۴</div></div>");
+        sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {E(p.Domain)} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۱۴ از ۱۴</div></div>");
         sb.AppendLine("    </div>");
 
         sb.AppendLine("  </div>");

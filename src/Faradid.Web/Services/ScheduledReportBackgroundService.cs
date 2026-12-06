@@ -85,17 +85,15 @@ public sealed class ScheduledReportBackgroundService : BackgroundService, ISched
                 bool gscConnected = await gscClient.VerifySiteAccessAsync(project.Domain, ct);
                 bool shouldUpgradeToLive = latestReport != null && !latestReport.CurrentPeriod.IsLiveData && gscConnected;
                 bool shouldGenerate = latestReport == null
-                    || (DateTime.UtcNow - latestReport.GeneratedAtUtc).TotalDays >= 7
+                    || (gscConnected && (DateTime.UtcNow - latestReport.GeneratedAtUtc).TotalDays >= 7)
                     || shouldUpgradeToLive;
 
                 if (shouldGenerate)
                 {
                     _logger.LogInformation("Auto-generating scheduled report for project {ProjectName} ({Domain}) [LiveGSC={Live}]", project.Name, project.Domain, gscConnected);
 
-                    if (await crawler.GetLatestCrawlResultAsync(project.Id, ct) == null)
-                    {
-                        await crawler.CrawlDomainAsync(project, 10, ct);
-                    }
+                    var crawlResult = await crawler.GetLatestCrawlResultAsync(project.Id, ct)
+                        ?? await crawler.CrawlDomainAsync(project, 10, ct);
 
                     var endDate = DateTime.UtcNow.Date;
                     var startDate = endDate.AddDays(-28);
@@ -109,6 +107,7 @@ public sealed class ScheduledReportBackgroundService : BackgroundService, ISched
                         codeAudit = await auditor.AuditPathAsync(project.LocalSourcePath, project.Id, ct);
                     }
 
+                    var localRanks = await localRankTracker.RefreshLocalRanksAsync(project, ct);
                     var comparative = comparativeEngine.ComputeComparison(currentGsc, previousGsc);
                     var competitors = competitorEngine.Benchmark(project, currentGsc, Array.Empty<CompetitorProfile>());
                     var aiReport = await aiCopilot.GenerateInsightsAsync(project, currentGsc, comparative, competitors, codeAudit, ct);
@@ -123,6 +122,8 @@ public sealed class ScheduledReportBackgroundService : BackgroundService, ISched
                         PreviousPeriod = previousGsc,
                         Comparative = comparative,
                         CodeAudit = codeAudit,
+                        CrawlResult = crawlResult,
+                        LocalRanks = localRanks,
                         Competitors = competitors,
                         AiSynthesis = aiReport
                     };
@@ -135,7 +136,6 @@ public sealed class ScheduledReportBackgroundService : BackgroundService, ISched
                     masterReport.ExportPath = exportFile;
 
                     await repo.SaveReportAsync(masterReport, ct);
-                    await localRankTracker.RefreshLocalRanksAsync(project, ct);
                     await alarmEngine.EvaluateAlarmsAsync(project, currentGsc, previousGsc, codeAudit, ct);
                     generatedCount++;
                     _logger.LogInformation("Scheduled report generated successfully for {Domain}. ReportId: {ReportId}", project.Domain, masterReport.ReportId);

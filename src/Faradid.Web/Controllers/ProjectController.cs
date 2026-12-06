@@ -67,24 +67,47 @@ public sealed class ProjectController : Controller
         ProjectProfile model,
         [FromServices] IGscApiClient gscClient,
         [FromServices] ISiteCrawlerService crawler,
-        [FromServices] ILocalRankTrackerService localRankTracker)
+        [FromServices] ILocalRankTrackerService localRankTracker,
+        [FromServices] Microsoft.Extensions.Configuration.IConfiguration config,
+        string? gscCsvContent = null,
+        string? gscSourceType = null)
     {
+        ViewBag.ServiceAccountEmail = config["GoogleSearchConsole:ServiceAccountEmail"] ?? "indexing-bot@still-manifest-501707-f2.iam.gserviceaccount.com";
+
         if (string.IsNullOrWhiteSpace(model.Name) || string.IsNullOrWhiteSpace(model.Domain))
         {
             ModelState.AddModelError("", "نام پروژه و دامنه وب‌سایت الزامی هستند.");
             return View(model);
         }
 
-        // Clean domain
-        model.Domain = model.Domain.Trim().ToLowerInvariant()
-            .Replace("https://", "")
-            .Replace("http://", "")
-            .TrimEnd('/');
-        if (model.Domain.StartsWith("www."))
+        // Normalize domain cleanly (strip scheme, www, path, query, whitespace)
+        model.Domain = NormalizeDomain(model.Domain);
+        if (string.IsNullOrWhiteSpace(model.Domain) || !model.Domain.Contains('.'))
         {
-            model.Domain = model.Domain.Substring(4);
+            ModelState.AddModelError(nameof(model.Domain), "لطفاً یک دامنه معتبر وارد فرمایید (مثال: maxonco.ir).");
+            return View(model);
         }
 
+        // Prevent duplicate domain registration (including accidental double-click submits)
+        var existingProjects = await _repo.GetAllProjectsAsync();
+        var duplicate = existingProjects.FirstOrDefault(p =>
+            NormalizeDomain(p.Domain).Equals(model.Domain, StringComparison.OrdinalIgnoreCase));
+        if (duplicate != null)
+        {
+            if ((DateTime.UtcNow - duplicate.CreatedAtUtc).TotalSeconds < 60)
+            {
+                TempData["SuccessMessage"] = $"پروژه «{duplicate.Name}» ({duplicate.Domain}) با موفقیت ثبت شد.";
+                return RedirectToAction(nameof(Details), new { id = duplicate.Id });
+            }
+
+            ModelState.AddModelError(nameof(model.Domain), $"دامنه «{model.Domain}» قبلاً در سامانه ثبت شده است.");
+            return View(model);
+        }
+
+        model.Name = model.Name.Trim();
+        model.ClientName = string.IsNullOrWhiteSpace(model.ClientName) ? model.Name : model.ClientName.Trim();
+        model.Industry = model.Industry?.Trim() ?? string.Empty;
+        model.Notes = model.Notes?.Trim() ?? string.Empty;
         model.CreatedAtUtc = DateTime.UtcNow;
         model.UpdatedAtUtc = DateTime.UtcNow;
 
@@ -102,23 +125,26 @@ public sealed class ProjectController : Controller
             model.OwnerEmail = User.FindFirst(ClaimTypes.Email)?.Value ?? "admin@irres.ir";
         }
 
-        if (string.IsNullOrWhiteSpace(model.TargetReportPath) || model.TargetReportPath.StartsWith("F:", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(model.TargetReportPath) || Path.IsPathRooted(model.TargetReportPath))
         {
-            model.TargetReportPath = Path.Combine(AppContext.BaseDirectory, "App_Data", "exports", model.Domain);
+            model.TargetReportPath = $"App_Data/exports/{model.Domain}";
         }
 
         await _repo.SaveProjectAsync(model);
 
-        // Immediately initialize real crawl, local SERP, and first live GSC report if accessible
+        // Immediately initialize real crawl, local SERP, and first live GSC/CSV report if available
         try
         {
-            await crawler.CrawlDomainAsync(model, 10);
-            await localRankTracker.RefreshLocalRanksAsync(model);
+            var crawlResult = await crawler.CrawlDomainAsync(model, 10);
+            var localRanks = await localRankTracker.RefreshLocalRanksAsync(model);
 
-            if (await gscClient.VerifySiteAccessAsync(model.Domain))
+            bool hasCsv = !string.IsNullOrWhiteSpace(gscCsvContent);
+            if (hasCsv || await gscClient.VerifySiteAccessAsync(model.Domain))
             {
-                var report = await BuildAndSaveReportAsync(model, PersonaView.Executive, null, gscClient, localRankTracker);
-                TempData["SuccessMessage"] = $"پروژه «{model.Name}» ایجاد و اولین کارنامه واقعی از Google Search Console صادر شد.";
+                var report = await BuildAndSaveReportAsync(model, PersonaView.Executive, gscCsvContent, gscClient, localRankTracker, crawlResult, localRanks);
+                TempData["SuccessMessage"] = hasCsv
+                    ? $"پروژه «{model.Name}» ایجاد و اولین کارنامه بر اساس فایل CSV سرچ کنسول صادر شد."
+                    : $"پروژه «{model.Name}» ایجاد و اولین کارنامه واقعی از Google Search Console صادر شد.";
                 return RedirectToAction("ViewReport", "Report", new { id = report.ReportId });
             }
         }
@@ -127,7 +153,7 @@ public sealed class ProjectController : Controller
             _logger.LogWarning(ex, "Initial auto-sync failed for newly created project {Domain}", model.Domain);
         }
 
-        TempData["SuccessMessage"] = $"پروژه «{model.Name}» با موفقیت ایجاد گردید.";
+        TempData["SuccessMessage"] = $"پروژه «{model.Name}» با موفقیت ایجاد گردید و خزش اولیه انجام شد. برای دریافت آمار گوگل، دسترسی سرچ کنسول را فعال یا فایل CSV بارگذاری کنید.";
         return RedirectToAction(nameof(Details), new { id = model.Id });
     }
 
@@ -196,16 +222,17 @@ public sealed class ProjectController : Controller
             var activePersona = Enum.TryParse<PersonaView>(persona, true, out var parsedPersona) ? parsedPersona : PersonaView.Executive;
 
             // Ensure at least one crawl snapshot exists for real on-page diagnostics
-            if (await crawler.GetLatestCrawlResultAsync(project.Id) == null)
+            var latestCrawl = await crawler.GetLatestCrawlResultAsync(project.Id);
+            if (latestCrawl == null)
             {
-                await crawler.CrawlDomainAsync(project, 10);
+                latestCrawl = await crawler.CrawlDomainAsync(project, 10);
             }
 
-            var masterReport = await BuildAndSaveReportAsync(project, activePersona, gscCsvContent, gscClient, localRankTracker);
+            var masterReport = await BuildAndSaveReportAsync(project, activePersona, gscCsvContent, gscClient, localRankTracker, latestCrawl);
 
             TempData["SuccessMessage"] = masterReport.CurrentPeriod.IsLiveData
                 ? $"کارنامه واقعی فَرادید برای {project.Name} از داده‌های زنده سرچ کنسول گوگل صادر گردید."
-                : $"کارنامه جامع فَرادید برای {project.Name} با موفقیت صادر گردید.";
+                : $"کارنامه فنی فَرادید برای {project.Name} بر اساس خزش زنده سایت صادر گردید (در انتظار اتصال سرچ کنسول).";
             return RedirectToAction("ViewReport", "Report", new { id = masterReport.ReportId });
         }
         catch (Exception ex)
@@ -221,7 +248,8 @@ public sealed class ProjectController : Controller
     public async Task<IActionResult> SyncGscApi(
         Guid projectId,
         [FromServices] IGscApiClient gscClient,
-        [FromServices] ILocalRankTrackerService localRankTracker)
+        [FromServices] ILocalRankTrackerService localRankTracker,
+        [FromServices] ISiteCrawlerService crawler)
     {
         try
         {
@@ -234,7 +262,8 @@ public sealed class ProjectController : Controller
                 return RedirectToAction(nameof(Index));
             }
 
-            var masterReport = await BuildAndSaveReportAsync(project, PersonaView.Comprehensive, null, gscClient, localRankTracker);
+            var latestCrawl = await crawler.GetLatestCrawlResultAsync(project.Id) ?? await crawler.CrawlDomainAsync(project, 10);
+            var masterReport = await BuildAndSaveReportAsync(project, PersonaView.Comprehensive, null, gscClient, localRankTracker, latestCrawl);
 
             if (masterReport.CurrentPeriod.IsLiveData)
             {
@@ -242,7 +271,7 @@ public sealed class ProjectController : Controller
             }
             else
             {
-                TempData["ErrorMessage"] = $"دامنه {project.Domain} هنوز در سرچ کنسول به Service Account دسترسی ندارد؛ کارنامه بر اساس داده‌های برآوردی موضوعی صادر شد.";
+                TempData["ErrorMessage"] = $"دامنه {project.Domain} هنوز در سرچ کنسول به Service Account دسترسی ندارد؛ کارنامه فقط با داده‌های واقعی خزش سایت صادر شد (بدون آمار ساختگی سرچ کنسول).";
             }
 
             return RedirectToAction("ViewReport", "Report", new { id = masterReport.ReportId });
@@ -260,7 +289,9 @@ public sealed class ProjectController : Controller
         PersonaView activePersona,
         string? gscCsvContent,
         IGscApiClient gscClient,
-        ILocalRankTrackerService localRankTracker)
+        ILocalRankTrackerService localRankTracker,
+        SiteCrawlResult? crawlResult = null,
+        LocalRankTrackingSummary? localRanks = null)
     {
         var endDate = DateTime.UtcNow.Date;
         var startDate = endDate.AddDays(-28);
@@ -272,7 +303,7 @@ public sealed class ProjectController : Controller
         if (!string.IsNullOrWhiteSpace(gscCsvContent))
         {
             using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(gscCsvContent));
-            currentGsc = await _gscParser.ParseCsvAsync(stream, "ماه جاری (CSV)");
+            currentGsc = await _gscParser.ParseCsvAsync(stream, "دوره بارگذاری‌شده (CSV)");
             currentGsc.IsLiveData = true;
             currentGsc.DataSource = "فایل CSV بارگذاری‌شده از سرچ کنسول";
             previousGsc = await gscClient.FetchSearchAnalyticsAsync(project.Domain, startDate.AddDays(-28), startDate);
@@ -290,16 +321,19 @@ public sealed class ProjectController : Controller
             codeAudit = await _auditor.AuditPathAsync(project.LocalSourcePath, project.Id);
         }
 
-        // 3. Compute comparative metrics & VPN/Crisis anomalies
+        // 3. Sync Local SERP & attach CrawlResult
+        localRanks ??= await localRankTracker.RefreshLocalRanksAsync(project);
+
+        // 4. Compute comparative metrics & VPN/Crisis anomalies
         var comparative = _comparativeEngine.ComputeComparison(currentGsc, previousGsc);
 
-        // 4. Benchmark competitors
+        // 5. Benchmark competitors
         var competitors = _competitorEngine.Benchmark(project, currentGsc, Array.Empty<CompetitorProfile>());
 
-        // 5. Generate AI Copilot strategic synthesis & 4 editorial articles
+        // 6. Generate AI Copilot strategic synthesis & 4 editorial articles
         var aiReport = await _aiCopilot.GenerateInsightsAsync(project, currentGsc, comparative, competitors, codeAudit);
 
-        // 6. Build Master Report
+        // 7. Build Master Report
         var masterReport = new FaradidMasterReport
         {
             ReportId = Guid.NewGuid(),
@@ -310,11 +344,13 @@ public sealed class ProjectController : Controller
             PreviousPeriod = previousGsc,
             Comparative = comparative,
             CodeAudit = codeAudit,
+            CrawlResult = crawlResult,
+            LocalRanks = localRanks,
             Competitors = competitors,
             AiSynthesis = aiReport
         };
 
-        // 7. Export HTML safely to target destination
+        // 8. Export HTML safely to target destination
         var targetDir = !string.IsNullOrWhiteSpace(project.TargetReportPath) && !project.TargetReportPath.StartsWith("F:", StringComparison.OrdinalIgnoreCase)
             ? (Path.IsPathRooted(project.TargetReportPath) ? project.TargetReportPath : Path.Combine(AppContext.BaseDirectory, project.TargetReportPath))
             : Path.Combine(AppContext.BaseDirectory, "App_Data", "exports", project.Domain);
@@ -322,12 +358,10 @@ public sealed class ProjectController : Controller
         var exportFile = await _exporter.ExportHtmlAsync(masterReport, targetDir);
         masterReport.ExportPath = exportFile;
 
-        // 8. Save report in repository
+        // 9. Save report in repository
         await _repo.SaveReportAsync(masterReport);
 
-        // 9. Keep Local SERP synced and evaluate SEO alarms
-        await localRankTracker.RefreshLocalRanksAsync(project);
-
+        // 10. Evaluate SEO alarms
         var alarmEngine = HttpContext?.RequestServices.GetService<ISeoAlarmEngine>();
         if (alarmEngine != null)
         {
@@ -335,6 +369,20 @@ public sealed class ProjectController : Controller
         }
 
         return masterReport;
+    }
+
+    private static string NormalizeDomain(string? rawDomain)
+    {
+        var d = (rawDomain ?? string.Empty).Trim().ToLowerInvariant();
+        if (d.StartsWith("sc-domain:")) d = d.Substring("sc-domain:".Length);
+        d = d.Replace("https://", "").Replace("http://", "");
+        var slashIdx = d.IndexOf('/');
+        if (slashIdx >= 0) d = d.Substring(0, slashIdx);
+        var queryIdx = d.IndexOf('?');
+        if (queryIdx >= 0) d = d.Substring(0, queryIdx);
+        d = d.TrimEnd('/', '.');
+        if (d.StartsWith("www.")) d = d.Substring(4);
+        return d;
     }
 
     [HttpPost]

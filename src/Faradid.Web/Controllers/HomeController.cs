@@ -38,10 +38,30 @@ public sealed class HomeController : Controller
         ViewBag.TotalProjects = allProjects.Count;
         ViewBag.UserProjectsCount = userProjects.Count;
         ViewBag.IsAdmin = UserAccessHelper.IsAdmin(User);
-        if (alarmEngine != null)
+        var activeAlarms = alarmEngine != null ? await alarmEngine.GetAllActiveAlarmsAsync() : Array.Empty<Faradid.Core.Models.SeoAlertLog>();
+        ViewBag.ActiveAlarms = activeAlarms;
+        ViewBag.ActiveAlarmsCount = activeAlarms.Count;
+
+        int liveReportsCount = 0;
+        double healthSum = 0;
+        int healthCount = 0;
+        foreach (var proj in userProjects)
         {
-            ViewBag.ActiveAlarms = await alarmEngine.GetAllActiveAlarmsAsync();
+            var reports = await _repo.GetReportsByProjectIdAsync(proj.Id);
+            var latest = reports.FirstOrDefault();
+            if (latest != null)
+            {
+                if (latest.CurrentPeriod.IsLiveData) liveReportsCount++;
+                var score = latest.CrawlResult?.OverallHealthScore ?? latest.CodeAudit?.TechnicalHealthScore;
+                if (score.HasValue && score.Value > 0)
+                {
+                    healthSum += score.Value;
+                    healthCount++;
+                }
+            }
         }
+        ViewBag.LiveReportsCount = liveReportsCount;
+        ViewBag.AvgHealthScore = healthCount > 0 ? (int)Math.Round(healthSum / healthCount) : 0;
 
         return View(userProjects);
     }

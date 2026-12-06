@@ -249,8 +249,8 @@ public sealed class GoogleSearchConsoleApiClient : IGscApiClient
             _logger.LogError(ex, "Live GSC API fetch failed for {Domain}.", cleanDomain);
         }
 
-        // 3. Fallback to any previously synced real GSC snapshot on disk (e.g. if Iran host cannot reach googleapis.com)
-        if (FindLatestRealSnapshot(cleanDomain, out var existingSnap))
+        // 3. Fallback to any previously synced real GSC snapshot on disk that matches this date window (e.g. if host cannot reach googleapis.com)
+        if (FindMatchingRealSnapshot(cleanDomain, startDate, endDate, out var existingSnap))
         {
             try
             {
@@ -269,14 +269,52 @@ public sealed class GoogleSearchConsoleApiClient : IGscApiClient
             }
         }
 
-        // 4. Honest Fallback: never label preset data as live direct sync
-        var days = Math.Max(7, (int)Math.Ceiling((endDate - startDate).TotalDays));
-        var fallback = _presetParser.CreatePresetData(cleanDomain, $"{periodName} [داده برآوردی محلی — عدم دسترسی API]", days);
-        fallback.StartDate = startDate.Date;
-        fallback.EndDate = endDate.Date;
-        fallback.IsLiveData = false;
-        fallback.DataSource = "OfflineCalibratedFallback";
-        return fallback;
+        // 4. Honest Unconnected State: never fabricate traffic numbers or fake queries when GSC is not connected
+        return new GscPeriodSummary
+        {
+            PeriodName = $"{periodName} [در انتظار اتصال Google Search Console]",
+            StartDate = startDate.Date,
+            EndDate = endDate.Date,
+            TotalClicks = 0,
+            TotalImpressions = 0,
+            AverageCtr = 0,
+            AveragePosition = 0,
+            IsLiveData = false,
+            DataSource = "Unconnected_AwaitingGscOrCsv"
+        };
+    }
+
+    private bool FindMatchingRealSnapshot(string cleanDomain, DateTime startDate, DateTime endDate, out string snapshotPath)
+    {
+        snapshotPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(cleanDomain) || !Directory.Exists(_snapshotDir)) return false;
+
+        var prefix = $"{SanitizeFileName(cleanDomain)}_";
+        var candidates = Directory.GetFiles(_snapshotDir, $"{prefix}*.json")
+            .OrderByDescending(File.GetLastWriteTimeUtc);
+
+        foreach (var file in candidates)
+        {
+            try
+            {
+                var snapJson = File.ReadAllText(file);
+                var snap = JsonSerializer.Deserialize<GscPeriodSummary>(snapJson, JsonOptions);
+                if (snap == null || !snap.IsLiveData) continue;
+
+                // Only reuse snapshot if its date range meaningfully overlaps the requested window (prevent reusing current month as previous month)
+                if (snap.EndDate.Date >= startDate.Date && snap.StartDate.Date <= endDate.Date)
+                {
+                    snapshotPath = file;
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Ignoring unreadable GSC snapshot {Path}", file);
+            }
+        }
+
+        return false;
     }
 
     private async Task<GscPeriodSummary> FetchLiveDimensionsAsync(

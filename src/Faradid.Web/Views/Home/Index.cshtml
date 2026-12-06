@@ -45,20 +45,20 @@
         </div>
         <div class="col-12 col-sm-6 col-lg-3">
             <div class="card-faradid p-4 h-100">
-                <div class="text-secondary small mb-1">تحلیل ناهنجاری شبکه و VPN</div>
-                <div class="fs-2 fw-bolder" style="color: #00e5ff;">۴۸٪ <span class="fs-6 fw-normal text-muted">سهم ترافیک DEU</span></div>
+                <div class="text-secondary small mb-1">پروژه‌های متصل به سرچ کنسول واقعی</div>
+                <div class="fs-2 fw-bolder" style="color: #00e5ff;">@(ViewBag.LiveReportsCount ?? 0) <span class="fs-6 fw-normal text-muted">از @Model.Count دامنه</span></div>
             </div>
         </div>
         <div class="col-12 col-sm-6 col-lg-3">
             <div class="card-faradid p-4 h-100">
-                <div class="text-secondary small mb-1">میانگین سلامت کدهای محلی</div>
-                <div class="fs-2 fw-bolder text-success">۹۲/۱۰۰ <span class="fs-6 fw-normal text-muted">تطابق معماری</span></div>
+                <div class="text-secondary small mb-1">میانگین سلامت فنی گزارش‌های اخیر</div>
+                <div class="fs-2 fw-bolder text-success">@((ViewBag.AvgHealthScore ?? 0) > 0 ? $"{ViewBag.AvgHealthScore}/100" : "—") <span class="fs-6 fw-normal text-muted">پایش زنده</span></div>
             </div>
         </div>
         <div class="col-12 col-sm-6 col-lg-3">
             <div class="card-faradid p-4 h-100">
-                <div class="text-secondary small mb-1">تقویم محتوای راهبردی هوش مصنوعی</div>
-                <div class="fs-2 fw-bolder text-warning">۴ مقاله <span class="fs-6 fw-normal text-muted">ماهانه برای هر دامنه</span></div>
+                <div class="text-secondary small mb-1">هشدارهای فعال سئو</div>
+                <div class="fs-2 fw-bolder text-warning">@(ViewBag.ActiveAlarmsCount ?? 0) <span class="fs-6 fw-normal text-muted">مورد نیازمند بررسی</span></div>
             </div>
         </div>
     </div>

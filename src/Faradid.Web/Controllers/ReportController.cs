@@ -22,7 +22,12 @@ public sealed class ReportController : Controller
 
     [HttpGet]
     [AllowAnonymous]
-    public async Task<IActionResult> ViewReport(Guid id, string? persona = null, string? token = null)
+    public async Task<IActionResult> ViewReport(
+        Guid id,
+        [FromServices] ISiteCrawlerService? crawler = null,
+        [FromServices] ILocalRankTrackerService? localRankTracker = null,
+        string? persona = null,
+        string? token = null)
     {
         var report = await _repo.GetReportByIdAsync(id);
         if (report == null) return NotFound();
@@ -43,6 +48,15 @@ public sealed class ReportController : Controller
             return RedirectToAction("Index", "Project");
         }
 
+        if (report.CrawlResult == null && crawler != null)
+        {
+            report.CrawlResult = await crawler.GetLatestCrawlResultAsync(report.Project.Id);
+        }
+        if (report.LocalRanks == null && localRankTracker != null)
+        {
+            report.LocalRanks = await localRankTracker.GetLocalRanksAsync(report.Project.Id);
+        }
+
         if (!string.IsNullOrWhiteSpace(persona) && Enum.TryParse<PersonaView>(persona, true, out var p))
         {
             report.ActivePersona = p;
@@ -56,7 +70,12 @@ public sealed class ReportController : Controller
 
     [HttpGet]
     [AllowAnonymous]
-    public async Task<IActionResult> Download(Guid id, string? persona = null, string? token = null)
+    public async Task<IActionResult> Download(
+        Guid id,
+        [FromServices] ISiteCrawlerService? crawler = null,
+        [FromServices] ILocalRankTrackerService? localRankTracker = null,
+        string? persona = null,
+        string? token = null)
     {
         var report = await _repo.GetReportByIdAsync(id);
         if (report == null) return NotFound();
@@ -70,6 +89,15 @@ public sealed class ReportController : Controller
         if (!isStaff && !isValidToken)
         {
             return Forbid();
+        }
+
+        if (report.CrawlResult == null && crawler != null)
+        {
+            report.CrawlResult = await crawler.GetLatestCrawlResultAsync(report.Project.Id);
+        }
+        if (report.LocalRanks == null && localRankTracker != null)
+        {
+            report.LocalRanks = await localRankTracker.GetLocalRanksAsync(report.Project.Id);
         }
 
         var safePersona = !string.IsNullOrWhiteSpace(persona) ? persona.ToLowerInvariant() : "all";

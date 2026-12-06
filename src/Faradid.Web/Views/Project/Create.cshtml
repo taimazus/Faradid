@@ -110,11 +110,11 @@
 
                 <div class="p-3 rounded-3 mb-4" style="background: rgba(255, 255, 255, 0.02); border: 1px solid var(--brand-border);">
                     <div class="form-check mb-3">
-                        <input class="form-check-input" type="radio" name="gscSourceType" id="gscPresetRadio" value="preset" checked onchange="toggleGscUpload(false)">
+                        <input class="form-check-input" type="radio" name="gscSourceType" id="gscPresetRadio" value="api" checked onchange="toggleGscUpload(false)">
                         <label class="form-check-label text-light fw-bold" for="gscPresetRadio">
-                            ⚡ استفاده از پایگاه داده هوشمند و تحلیلی فَرادید (توصیه‌شده برای استقرار فوری)
+                            ⚡ همگام‌سازی خودکار با Google Search Console API (پس از افزودن ایمیل ربات)
                         </label>
-                        <div class="small text-secondary mt-1">تولید داده‌های دوره‌ای ۲۸ روزه با احتساب افت ترافیک در شرایط اختلال اینترنت و سهم ۴۸٪ پروکسی آلمان.</div>
+                        <div class="small text-secondary mt-1">در صورت عدم دسترسی ربات، داده‌های خزش زنده سایت ثبت می‌شوند و آمار سرچ کنسول بدون عددسازی در انتظار اتصال باقی می‌ماند.</div>
                     </div>
 
                     <div class="form-check">
@@ -184,8 +184,8 @@
 
                 <div class="d-flex justify-content-between mt-4">
                     <button type="button" class="btn btn-faradid-outline px-4" onclick="goToStep(4)">→ بازگشت به گام ۴</button>
-                    <button type="submit" class="btn btn-faradid btn-lg px-5">
-                        ⚡ ثبت نهایی و صدور کارنامه فَرادید
+                    <button type="submit" id="wizardSubmitBtn" class="btn btn-faradid btn-lg px-5">
+                        ⚡ ثبت نهایی و شروع پایش واقعی
                     </button>
                 </div>
             </div>
@@ -258,5 +258,26 @@
                 area.classList.add('d-none');
             }
         }
+
+        document.getElementById('wizardForm')?.addEventListener('submit', function (e) {
+            const name = document.getElementById('projNameInput').value.trim();
+            const domain = document.getElementById('projDomainInput').value.trim();
+            if (!name || !domain) {
+                e.preventDefault();
+                goToStep(1);
+                alert('لطفاً نام پروژه و دامنه سایت را در گام اول وارد فرمایید.');
+                return;
+            }
+            const btn = document.getElementById('wizardSubmitBtn');
+            if (btn) {
+                if (btn.dataset.submitted === 'true') {
+                    e.preventDefault();
+                    return;
+                }
+                btn.dataset.submitted = 'true';
+                btn.disabled = true;
+                btn.textContent = '⏳ در حال ثبت پروژه و خزش اولیه سایت...';
+            }
+        });
     </script>
 }

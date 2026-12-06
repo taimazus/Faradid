@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -47,8 +48,9 @@ public sealed class SiteCrawlerService : ISiteCrawlerService
         var queue = new Queue<string>();
         var findings = new List<CrawlUrlFinding>();
 
-        queue.Enqueue(baseUrl);
-        visited.Add(baseUrl);
+        var cleanRoot = baseUrl.TrimEnd('/');
+        queue.Enqueue(cleanRoot);
+        visited.Add(cleanRoot);
 
         try
         {
@@ -170,7 +172,8 @@ public sealed class SiteCrawlerService : ISiteCrawlerService
         var titleMatch = Regex.Match(html, @"<title[^>]*>(.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
         if (titleMatch.Success)
         {
-            finding.Title = Regex.Replace(titleMatch.Groups[1].Value, @"\s+", " ").Trim();
+            var decodedTitle = WebUtility.HtmlDecode(titleMatch.Groups[1].Value);
+            finding.Title = Regex.Replace(decodedTitle, @"\s+", " ").Trim();
             if (finding.TitleLength < 15) finding.Issues.Add("طول تگ عنوان (Title) بسیار کوتاه است (< 15 کاراکتر).");
             else if (finding.TitleLength > 70) finding.Issues.Add("طول تگ عنوان بیش از حد مجاز است (> 70 کاراکتر) و در سرپ کوتاه خواهد شد.");
         }
@@ -187,7 +190,8 @@ public sealed class SiteCrawlerService : ISiteCrawlerService
         }
         if (descMatch.Success)
         {
-            finding.MetaDescription = descMatch.Groups[1].Value.Trim();
+            var decodedDesc = WebUtility.HtmlDecode(descMatch.Groups[1].Value);
+            finding.MetaDescription = Regex.Replace(decodedDesc, @"\s+", " ").Trim();
             if (finding.MetaDescriptionLength < 40) finding.Issues.Add("طول متادیسکریپشن بسیار کوتاه است (< 40 کاراکتر).");
             else if (finding.MetaDescriptionLength > 165) finding.Issues.Add("طول متادیسکریپشن بیش از ۱۶۵ کاراکتر است.");
         }
@@ -246,7 +250,12 @@ public sealed class SiteCrawlerService : ISiteCrawlerService
                 rawHref.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ||
                 rawHref.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase) ||
                 rawHref.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
+                rawHref.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase) ||
                 rawHref.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
+                rawHref.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ||
+                rawHref.EndsWith(".svg", StringComparison.OrdinalIgnoreCase) ||
+                rawHref.EndsWith(".woff", StringComparison.OrdinalIgnoreCase) ||
+                rawHref.EndsWith(".woff2", StringComparison.OrdinalIgnoreCase) ||
                 rawHref.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ||
                 rawHref.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
                 rawHref.EndsWith(".css", StringComparison.OrdinalIgnoreCase) ||
@@ -258,24 +267,26 @@ public sealed class SiteCrawlerService : ISiteCrawlerService
             string absoluteUrl;
             if (rawHref.StartsWith("/"))
             {
-                absoluteUrl = $"{baseUrl}{rawHref}";
+                absoluteUrl = $"{baseUrl.TrimEnd('/')}{rawHref}";
             }
             else if (rawHref.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || rawHref.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             {
-                if (!rawHref.Contains(domain, StringComparison.OrdinalIgnoreCase))
+                if (!Uri.TryCreate(rawHref, UriKind.Absolute, out var parsedUri) ||
+                    (!parsedUri.Host.Equals(domain, StringComparison.OrdinalIgnoreCase) &&
+                     !parsedUri.Host.Equals($"www.{domain}", StringComparison.OrdinalIgnoreCase)))
                 {
                     continue; // External link
                 }
-                absoluteUrl = rawHref;
+                absoluteUrl = $"{parsedUri.Scheme}://{parsedUri.Host}{parsedUri.AbsolutePath}";
             }
             else
             {
                 continue;
             }
 
-            // Normalize URL
-            var cleanUrl = absoluteUrl.Split('?')[0].TrimEnd('/');
-            if (visited.Add(cleanUrl))
+            // Normalize URL so root and trailing-slash variants don't get crawled twice
+            var cleanUrl = absoluteUrl.Split('?')[0].Split('#')[0].TrimEnd('/');
+            if (!string.IsNullOrWhiteSpace(cleanUrl) && visited.Add(cleanUrl))
             {
                 queue.Enqueue(cleanUrl);
             }

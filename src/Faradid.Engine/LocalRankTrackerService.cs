@@ -268,26 +268,32 @@ public sealed class LocalRankTrackerService : ILocalRankTrackerService
                 var crawl = await _crawler.GetLatestCrawlResultAsync(project.Id, ct);
                 if (crawl != null && crawl.Findings.Any(f => f.StatusCode == 200 && !string.IsNullOrWhiteSpace(f.Title)))
                 {
-                    var crawlKws = crawl.Findings
-                        .Where(f => f.StatusCode == 200 && !string.IsNullOrWhiteSpace(f.Title))
-                        .Take(6)
-                        .Select(f =>
+                    var seenTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var crawlKws = new List<LocalKeywordRank>();
+
+                    foreach (var f in crawl.Findings.Where(f => f.StatusCode == 200 && !string.IsNullOrWhiteSpace(f.Title)))
+                    {
+                        var safeTitle = System.Net.WebUtility.HtmlDecode(f.Title ?? string.Empty);
+                        safeTitle = System.Text.RegularExpressions.Regex.Replace(safeTitle, @"\s+", " ").Trim();
+                        if (string.IsNullOrWhiteSpace(safeTitle)) continue;
+                        var trimmedTitle = safeTitle.Length > 60 ? safeTitle.Substring(0, 60) : safeTitle;
+                        if (!seenTitles.Add(trimmedTitle)) continue;
+
+                        crawlKws.Add(new LocalKeywordRank
                         {
-                            var safeTitle = (f.Title ?? string.Empty).Trim();
-                            return new LocalKeywordRank
-                            {
-                                Keyword = safeTitle.Length > 60 ? safeTitle.Substring(0, 60) : safeTitle,
-                                TargetCity = DetectCity(safeTitle, project),
-                                CurrentRank = 0,
-                                PreviousRank = 0,
-                                IsInGoogleMapsPack = false,
-                                SearchVolume = 0,
-                                Difficulty = "خزش سایت",
-                                BestPerformingUrl = f.Url,
-                                LastCheckedUtc = DateTime.UtcNow
-                            };
-                        })
-                        .ToList();
+                            Keyword = trimmedTitle,
+                            TargetCity = DetectCity(trimmedTitle, project),
+                            CurrentRank = 0,
+                            PreviousRank = 0,
+                            IsInGoogleMapsPack = false,
+                            SearchVolume = 0,
+                            Difficulty = "خزش سایت",
+                            BestPerformingUrl = f.Url,
+                            LastCheckedUtc = DateTime.UtcNow
+                        });
+
+                        if (crawlKws.Count >= 6) break;
+                    }
 
                     if (crawlKws.Count > 0)
                     {

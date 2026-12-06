@@ -120,7 +120,7 @@
                 <div>
                     <div class="d-flex align-items-center gap-2 mb-2">
                         <span class="badge-live">● پورتال زنده کارفرما</span>
-                        <span class="text-white-50 small">به‌روزرسانی: @DateTime.UtcNow.ToString("yyyy/MM/dd")</span>
+                        <span class="text-white-50 small">به‌روزرسانی: @Faradid.Core.Helpers.PersianDateHelper.ToPersianDateString(r?.GeneratedAtUtc ?? DateTime.UtcNow)</span>
                     </div>
                     <h1 class="h3 fw-bold text-white mb-1">پورتال اختصاصی سئو و کارنامه رشد «@p.Name»</h1>
                     <p class="text-white-50 mb-0 small">
@@ -145,29 +145,29 @@
             <div class="col-6 col-lg-3">
                 <div class="portal-card h-100">
                     <div class="metric-title">کلیک‌های ارگانیک (۲۸ روز اخیر)</div>
-                    <div class="metric-value text-primary">@((cur?.TotalClicks ?? 11635).ToString("N0"))</div>
-                    <div class="metric-subtitle">ورودی مستقیم از موتور جستجوی گوگل</div>
+                    <div class="metric-value text-primary">@(cur != null && (cur.IsLiveData || cur.TotalClicks > 0) ? cur.TotalClicks.ToString("N0") : "—")</div>
+                    <div class="metric-subtitle">@(cur != null && cur.IsLiveData ? "داده واقعی سرچ کنسول گوگل" : "در انتظار اتصال Google Search Console")</div>
                 </div>
             </div>
             <div class="col-6 col-lg-3">
                 <div class="portal-card h-100">
                     <div class="metric-title">تعداد کل نمایش (Impressions)</div>
-                    <div class="metric-value text-info">@((cur?.TotalImpressions ?? 82450).ToString("N0"))</div>
-                    <div class="metric-subtitle">حضور در صفحه نتایج کاربران</div>
+                    <div class="metric-value text-info">@(cur != null && (cur.IsLiveData || cur.TotalImpressions > 0) ? cur.TotalImpressions.ToString("N0") : "—")</div>
+                    <div class="metric-subtitle">@(cur != null && cur.IsLiveData ? "حضور در صفحه نتایج کاربران" : "در انتظار دریافت داده از گوگل")</div>
                 </div>
             </div>
             <div class="col-6 col-lg-3">
                 <div class="portal-card h-100">
                     <div class="metric-title">میانگین رتبه در سرپ (Position)</div>
-                    <div class="metric-value text-warning">@((cur?.AveragePosition ?? 14.7).ToString("0.1"))</div>
-                    <div class="metric-subtitle">بهبود مستمر در کلیدواژه‌های اصلی</div>
+                    <div class="metric-value text-warning">@(cur != null && cur.AveragePosition > 0 ? cur.AveragePosition.ToString("0.1") : "—")</div>
+                    <div class="metric-subtitle">@(cur != null && cur.AveragePosition > 0 ? "میانگین جایگاه در نتایج جستجو" : "پس از اتصال سرچ کنسول محاسبه می‌شود")</div>
                 </div>
             </div>
             <div class="col-6 col-lg-3">
                 <div class="portal-card h-100">
                     <div class="metric-title">شاخص سلامت فنی و آن‌پیج</div>
-                    <div class="metric-value text-success">@((cr?.OverallHealthScore ?? 92))/۱۰۰</div>
-                    <div class="metric-subtitle">تایید شده توسط ممیزی خزشگر فَرادید</div>
+                    <div class="metric-value text-success">@(cr != null ? $"{cr.OverallHealthScore}/۱۰۰" : "—")</div>
+                    <div class="metric-subtitle">@(cr != null ? $"ممیزی زنده {cr.TotalPagesCrawled} صفحه وب‌سایت" : "در انتظار اجرای خزشگر سایت")</div>
                 </div>
             </div>
         </div>
