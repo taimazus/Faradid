@@ -176,6 +176,43 @@ public sealed class ReportAccuracyTests
         }
     }
 
+    [Fact]
+    public void GscProxyHelper_ConfiguresSocks5AndHttpProxyWithCredentials()
+    {
+        var noProxyConfig = new EmptyConfiguration();
+        using var directHandler = GscProxyHelper.CreateHttpMessageHandler(noProxyConfig);
+        Assert.Null(directHandler.Proxy);
+
+        var socksConfig = new DictionaryConfiguration(new Dictionary<string, string?>
+        {
+            ["GoogleSearchConsole:ProxyUrl"] = "socks5://127.0.0.1:1080",
+            ["GoogleSearchConsole:ProxyUsername"] = "botuser",
+            ["GoogleSearchConsole:ProxyPassword"] = "secret"
+        });
+        using var socksHandler = GscProxyHelper.CreateHttpMessageHandler(socksConfig);
+        Assert.True(socksHandler.UseProxy);
+        var webProxy = Assert.IsType<WebProxy>(socksHandler.Proxy);
+        Assert.Equal(new Uri("socks5://127.0.0.1:1080"), webProxy.Address);
+        var creds = Assert.IsType<NetworkCredential>(webProxy.Credentials);
+        Assert.Equal("botuser", creds.UserName);
+        Assert.Equal("secret", creds.Password);
+
+        var invalidConfig = new DictionaryConfiguration(new Dictionary<string, string?>
+        {
+            ["GoogleSearchConsole:ProxyUrl"] = "not-a-valid-url"
+        });
+        using var fallbackHandler = GscProxyHelper.CreateHttpMessageHandler(invalidConfig);
+        Assert.Null(fallbackHandler.Proxy);
+    }
+
+    private sealed class DictionaryConfiguration(Dictionary<string, string?> values) : IConfiguration
+    {
+        public string? this[string key] { get => values.TryGetValue(key, out var v) ? v : null; set => values[key] = value; }
+        public IEnumerable<IConfigurationSection> GetChildren() => Array.Empty<IConfigurationSection>();
+        public IChangeToken GetReloadToken() => new CancellationChangeToken(CancellationToken.None);
+        public IConfigurationSection GetSection(string key) => throw new NotImplementedException();
+    }
+
     private sealed class FailingHttpHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

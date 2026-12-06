@@ -650,6 +650,7 @@ public sealed class GoogleSearchConsoleApiClient : IGscApiClient
             {
                 var err = await resp.Content.ReadAsStringAsync(ct);
                 _logger.LogError("Google OAuth token exchange failed HTTP {Status}: {Body}", resp.StatusCode, err);
+                _lastDiagnostic = $"خطای احراز هویت گوگل (HTTP {(int)resp.StatusCode}).";
                 return null;
             }
 
@@ -668,6 +669,7 @@ public sealed class GoogleSearchConsoleApiClient : IGscApiClient
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed obtaining Google OAuth2 access token from Service Account.");
+            _lastDiagnostic = $"عدم دسترسی سرور به oauth2.googleapis.com ({ex.Message}). در صورت نیاز پروکسی خروجی را تنظیم کنید.";
             return null;
         }
         finally

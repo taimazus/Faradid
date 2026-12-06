@@ -47,7 +47,15 @@ builder.Services.AddScoped<IAiCopilotService, FaradidAiCopilot>();
 builder.Services.AddScoped<IReportExporter, HtmlReportExporter>();
 
 // Google Search Console API Client & Scheduled Background Automation
-builder.Services.AddHttpClient<IGscApiClient, GoogleSearchConsoleApiClient>();
+builder.Services.AddHttpClient<IGscApiClient, GoogleSearchConsoleApiClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(25);
+}).ConfigurePrimaryHttpMessageHandler(sp =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var logger = sp.GetRequiredService<ILogger<GoogleSearchConsoleApiClient>>();
+    return GscProxyHelper.CreateHttpMessageHandler(config, logger);
+});
 builder.Services.AddSingleton<ScheduledReportBackgroundService>();
 builder.Services.AddSingleton<IScheduledReportService>(sp => sp.GetRequiredService<ScheduledReportBackgroundService>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ScheduledReportBackgroundService>());
