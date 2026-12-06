@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Faradid.AI;
@@ -263,6 +264,23 @@ public sealed class SecurityAndAuditTests
 
         Assert.Empty(results);
         Assert.Equal(0, httpCalls);
+    }
+
+    [Fact]
+    public void LocalAuthVerifier_VerifiesPbkdf2HashAndMultipleHashes()
+    {
+        var salt = RandomNumberGenerator.GetBytes(16);
+        var hash = Rfc2898DeriveBytes.Pbkdf2("MyStrongPass#1", salt, 100_000, HashAlgorithmName.SHA256, 32);
+        var encoded = $"pbkdf2-sha256$100000${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
+
+        var user = new LocalAuthUserConfig
+        {
+            Username = "admin",
+            PasswordHashes = new List<string> { encoded }
+        };
+
+        Assert.True(LocalAuthVerifier.VerifyPassword(user, "MyStrongPass#1"));
+        Assert.False(LocalAuthVerifier.VerifyPassword(user, "wrong"));
     }
 
     private sealed class CountingHttpHandler : System.Net.Http.HttpMessageHandler

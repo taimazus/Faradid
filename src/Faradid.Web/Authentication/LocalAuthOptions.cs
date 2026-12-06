@@ -24,6 +24,7 @@ public sealed class LocalAuthUserConfig
     /// </summary>
     public string? Password { get; set; }
     public string? PasswordHash { get; set; }
+    public List<string> PasswordHashes { get; set; } = new();
 }
 
 public static class LocalAuthVerifier
@@ -36,6 +37,17 @@ public static class LocalAuthVerifier
             TryVerifyPbkdf2(user.PasswordHash, suppliedPassword))
         {
             return true;
+        }
+
+        if (user.PasswordHashes != null)
+        {
+            foreach (var h in user.PasswordHashes)
+            {
+                if (!string.IsNullOrWhiteSpace(h) && TryVerifyPbkdf2(h, suppliedPassword))
+                {
+                    return true;
+                }
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(user.Password))
