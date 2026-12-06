@@ -22,6 +22,7 @@ def upload_directory(ftp, local_dir, remote_dir):
     ensure_remote_dir(ftp, remote_dir)
 
     protected_rel_paths = {
+        "/appsettings.Production.json",
         "/App_Data/projects.json",
         "/App_Data/seo_alarms.json",
         "/App_Data/reports",

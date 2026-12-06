@@ -205,6 +205,45 @@ public sealed class ReportAccuracyTests
         Assert.Null(fallbackHandler.Proxy);
     }
 
+    [Fact]
+    public async Task GoogleSearchConsoleApiClient_AdjacentBoundarySnapshot_DoesNotLeakCurrentPeriodIntoPreviousPeriod()
+    {
+        var snapDir = Path.Combine(AppContext.BaseDirectory, "App_Data", "gsc_snapshots");
+        Directory.CreateDirectory(snapDir);
+        var curEnd = new DateTime(2026, 12, 6, 0, 0, 0, DateTimeKind.Utc);
+        var curStart = curEnd.AddDays(-28); // 2026-11-08
+        var prevStart = curStart.AddDays(-28); // 2026-10-11
+        var domain = "boundarytest.ir";
+        var curSnapFile = Path.Combine(snapDir, $"{domain}_{curStart:yyyyMMdd}_{curEnd:yyyyMMdd}.json");
+
+        try
+        {
+            await File.WriteAllTextAsync(curSnapFile, """
+                {
+                  "StartDate": "2026-11-08T00:00:00Z",
+                  "EndDate": "2026-12-06T00:00:00Z",
+                  "IsLiveData": true,
+                  "TotalClicks": 99,
+                  "TotalImpressions": 500
+                }
+                """);
+
+            var client = new GoogleSearchConsoleApiClient(
+                new HttpClient(new FailingHttpHandler()),
+                new EmptyConfiguration(),
+                NullLogger<GoogleSearchConsoleApiClient>.Instance,
+                new GscDataParser());
+
+            var prevSummary = await client.FetchSearchAnalyticsAsync(domain, prevStart, curStart);
+            Assert.False(prevSummary.IsLiveData);
+            Assert.Equal(0, prevSummary.TotalClicks);
+        }
+        finally
+        {
+            if (File.Exists(curSnapFile)) File.Delete(curSnapFile);
+        }
+    }
+
     private sealed class DictionaryConfiguration(Dictionary<string, string?> values) : IConfiguration
     {
         public string? this[string key] { get => values.TryGetValue(key, out var v) ? v : null; set => values[key] = value; }

@@ -5,6 +5,7 @@ obj/
 *.suo
 publish/
 App_Data/
+appsettings.Production.json
 *.log
 .DS_Store
 Thumbs.db

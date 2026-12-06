@@ -301,8 +301,8 @@ public sealed class GoogleSearchConsoleApiClient : IGscApiClient
                 var snap = JsonSerializer.Deserialize<GscPeriodSummary>(snapJson, JsonOptions);
                 if (snap == null || !snap.IsLiveData) continue;
 
-                // Only reuse snapshot if its date range meaningfully overlaps the requested window (prevent reusing current month as previous month)
-                if (snap.EndDate.Date >= startDate.Date && snap.StartDate.Date <= endDate.Date)
+                // Only reuse snapshot if its date range strictly overlaps the requested window (prevent reusing current month as previous month on boundary dates)
+                if (snap.EndDate.Date > startDate.Date && snap.StartDate.Date < endDate.Date)
                 {
                     snapshotPath = file;
                     return true;
