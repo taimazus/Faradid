@@ -69,8 +69,8 @@ public sealed class FaradidNotificationService : INotificationService
         var summaryText = $@"📊 کارنامه دوره‌ای سئو فرادید برای «{report.Project.Name}» ({report.Project.Domain}) آماده شد:
 • کلیک ارگانیک: {gsc.TotalClicks:N0}
 • ایمپرشن: {gsc.TotalImpressions:N0}
-• نرخ کلیک (CTR): {gsc.AverageCtr * 100:0.2}%
-• میانگین رتبه: {gsc.AveragePosition:0.1}
+• نرخ کلیک (CTR): {(gsc.AverageCtr * 100).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}%
+• میانگین رتبه: {gsc.AveragePosition.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}
 • وضعیت اتصال سرچ کنسول: {(gsc.IsLiveData ? "متصل (داده واقعی)" : "در انتظار اتصال")}";
 
         await DispatchToAllEnabledChannelsAsync(

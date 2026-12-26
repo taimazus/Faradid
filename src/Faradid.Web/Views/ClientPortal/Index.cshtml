@@ -159,7 +159,7 @@
             <div class="col-6 col-lg-3">
                 <div class="portal-card h-100">
                     <div class="metric-title">میانگین رتبه در سرپ (Position)</div>
-                    <div class="metric-value text-warning">@(cur != null && cur.AveragePosition > 0 ? cur.AveragePosition.ToString("0.1") : "—")</div>
+                    <div class="metric-value text-warning" dir="ltr">@(cur != null && cur.AveragePosition > 0 ? cur.AveragePosition.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : "—")</div>
                     <div class="metric-subtitle">@(cur != null && cur.AveragePosition > 0 ? "میانگین جایگاه در نتایج جستجو" : "پس از اتصال سرچ کنسول محاسبه می‌شود")</div>
                 </div>
             </div>
@@ -207,16 +207,16 @@
                                     <td class="fw-bold text-white">@kw.Keyword</td>
                                     <td><span class="badge bg-secondary">@kw.TargetCity</span></td>
                                     <td>
-                                        <span class="badge bg-success fs-6">@kw.CurrentRank.ToString("0.1")</span>
+                                        <span class="badge bg-success fs-6" dir="ltr">@kw.CurrentRank.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)</span>
                                     </td>
                                     <td>
                                         @if (kw.Change > 0)
                                         {
-                                            <span class="text-success fw-bold">▲ @kw.Change.ToString("0.1") ارتقا</span>
+                                            <span class="text-success fw-bold">▲ <span dir="ltr">@kw.Change.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)</span> ارتقا</span>
                                         }
                                         else if (kw.Change < 0)
                                         {
-                                            <span class="text-danger fw-bold">▼ @Math.Abs(kw.Change).ToString("0.1") افت</span>
+                                            <span class="text-danger fw-bold">▼ <span dir="ltr">@Math.Abs(kw.Change).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)</span> افت</span>
                                         }
                                         else
                                         {

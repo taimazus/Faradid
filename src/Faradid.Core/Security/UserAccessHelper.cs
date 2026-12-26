@@ -32,6 +32,7 @@ public static class UserAccessHelper
         if (!string.IsNullOrWhiteSpace(email) &&
             (email.Equals("admin@irres.ir", StringComparison.OrdinalIgnoreCase) ||
              email.Equals("salva@irres.ir", StringComparison.OrdinalIgnoreCase) ||
+             email.Equals("nosrati@irres.ir", StringComparison.OrdinalIgnoreCase) ||
              email.Equals("superadmin@irres.ir", StringComparison.OrdinalIgnoreCase)))
         {
             return true;
@@ -40,7 +41,9 @@ public static class UserAccessHelper
         var username = user.FindFirst("Username")?.Value ?? string.Empty;
         if (username.Equals("admin", StringComparison.OrdinalIgnoreCase) ||
             username.Equals("superadmin", StringComparison.OrdinalIgnoreCase) ||
-            username.Equals("sahand", StringComparison.OrdinalIgnoreCase))
+            username.Equals("sahand", StringComparison.OrdinalIgnoreCase) ||
+            username.Equals("salva", StringComparison.OrdinalIgnoreCase) ||
+            username.Equals("nosrati", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }

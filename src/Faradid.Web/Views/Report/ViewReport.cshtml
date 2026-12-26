@@ -1,7 +1,10 @@
+@using System.Globalization
 @using Faradid.Core.Helpers
 @using Faradid.Engine
 @model FaradidMasterReport
 @{
+    string F1(double v) => v.ToString("0.0", CultureInfo.InvariantCulture);
+    string F2(double v) => v.ToString("0.00", CultureInfo.InvariantCulture);
     ViewData["Title"] = $"کارنامه راهبردی سئو و سند رسمی {Model.Project.Name} ({Model.Project.Domain})";
     var p = Model.Project;
     var gsc = Model.CurrentPeriod;
@@ -44,7 +47,7 @@
         : "در انتظار اتصال سرچ کنسول (پایش خزش واقعی سایت)";
 
     var impDeltaLabel = hasGsc && comp.ImpressionsDelta.PreviousValue > 0
-        ? $"{(comp.ImpressionsDelta.PercentageDelta >= 0 ? "+" : "")}{comp.ImpressionsDelta.PercentageDelta:0.1}٪ نسبت به دوره قبل"
+        ? $"{(comp.ImpressionsDelta.PercentageDelta >= 0 ? "+" : "")}{F1(comp.ImpressionsDelta.PercentageDelta)}٪ نسبت به دوره قبل"
         : (hasGsc ? $"بازه: {periodRange}" : "بدون آمار ساختگی — در انتظار GSC");
 }
 
@@ -275,7 +278,7 @@
 
                 <div class="a4-card-grid">
                     <div class="a4-kpi-card a4-kpi-cyan">
-                        <div class="a4-kpi-value">@(deviceSummary.HasData ? $"{deviceSummary.MobilePercent:0.1}٪" : "—")</div>
+                        <div class="a4-kpi-value" dir="ltr">@(deviceSummary.HasData ? $"{F1(deviceSummary.MobilePercent)}٪" : "—")</div>
                         <div class="a4-kpi-label">سهم کاربران موبایلی</div>
                         <div class="a4-kpi-sub">@(deviceSummary.HasData ? $"{deviceSummary.MobileImpressions:N0} نمایش موبایل" : "پس از اتصال GSC")</div>
                     </div>
@@ -290,7 +293,7 @@
                         <div class="a4-kpi-sub">@crawledCount صفحه بررسی شده</div>
                     </div>
                     <div class="a4-kpi-card a4-kpi-orange">
-                        <div class="a4-kpi-value">@(hasGsc ? $"{(gsc.AverageCtr * 100):0.2}٪" : "—")</div>
+                        <div class="a4-kpi-value" dir="ltr">@(hasGsc ? $"{F2(gsc.AverageCtr * 100)}٪" : "—")</div>
                         <div class="a4-kpi-label">نرخ کلیک از گوگل (CTR)</div>
                         <div class="a4-kpi-sub">@(hasGsc ? $"{gsc.TotalClicks:N0} کلیک ثبت‌شده" : "در انتظار GSC")</div>
                     </div>
@@ -326,7 +329,7 @@
 
                 <div class="a4-card-grid">
                     <div class="a4-kpi-card a4-kpi-cyan">
-                        <div class="a4-kpi-value">@(hasGsc ? $"{(gsc.AverageCtr * 100):0.2}٪" : "—")</div>
+                        <div class="a4-kpi-value" dir="ltr">@(hasGsc ? $"{F2(gsc.AverageCtr * 100)}٪" : "—")</div>
                         <div class="a4-kpi-label">نرخ کلیک میانگین (CTR)</div>
                         <div class="a4-kpi-sub">@(hasGsc ? $"{gsc.TotalClicks:N0} کلیک" : "در انتظار GSC")</div>
                     </div>
@@ -336,9 +339,9 @@
                         <div class="a4-kpi-sub">@top10Count کوئری در صفحه اول</div>
                     </div>
                     <div class="a4-kpi-card a4-kpi-purple">
-                        <div class="a4-kpi-value">@(deuMetric != null ? $"{comp.GermanyVpnSharePercent:0.1}٪" : "—")</div>
+                        <div class="a4-kpi-value" dir="ltr">@(deuMetric != null ? $"{F1(comp.GermanyVpnSharePercent)}٪" : "—")</div>
                         <div class="a4-kpi-label">سهم ترافیک با IP اروپا/DEU</div>
-                        <div class="a4-kpi-sub">@(irnMetric != null ? $"ایران: {comp.IranDirectSharePercent:0.1}٪" : "در انتظار GSC")</div>
+                        <div class="a4-kpi-sub">@(irnMetric != null ? $"ایران: {F1(comp.IranDirectSharePercent)}٪" : "در انتظار GSC")</div>
                     </div>
                     <div class="a4-kpi-card a4-kpi-orange">
                         <div class="a4-kpi-value">@ai.EditorialCalendar.Count مقاله</div>
@@ -483,15 +486,15 @@
                             <h6 class="fw-bold mb-0" style="font-size: 12.5px; color: #0f172a;">توزیع ترافیک بر حسب دستگاه:</h6>
                             @if (deviceSummary.HasData)
                             {
-                                <span class="badge bg-primary">@deviceSummary.MobilePercent.ToString("0.1")٪ موبایل</span>
+                                <span class="badge bg-primary" dir="ltr">@F1(deviceSummary.MobilePercent)٪ موبایل</span>
                             }
                         </div>
                         @if (deviceSummary.HasData)
                         {
                             <ul class="list-unstyled mb-0" style="font-size: 11.5px; line-height: 2.1;">
-                                <li>📱 <strong>موبایل:</strong> <span class="text-primary fw-bold">@deviceSummary.MobilePercent.ToString("0.1")٪</span> (@deviceSummary.MobileImpressions.ToString("N0") نمایش • @deviceSummary.MobileClicks.ToString("N0") کلیک)</li>
-                                <li>💻 <strong>دسکتاپ:</strong> @deviceSummary.DesktopPercent.ToString("0.1")٪ (@deviceSummary.DesktopImpressions.ToString("N0") نمایش)</li>
-                                <li>📟 <strong>تبلت:</strong> @deviceSummary.TabletPercent.ToString("0.1")٪ (@deviceSummary.TabletImpressions.ToString("N0") نمایش)</li>
+                                <li>📱 <strong>موبایل:</strong> <span class="text-primary fw-bold" dir="ltr">@F1(deviceSummary.MobilePercent)٪</span> (@deviceSummary.MobileImpressions.ToString("N0") نمایش • @deviceSummary.MobileClicks.ToString("N0") کلیک)</li>
+                                <li>💻 <strong>دسکتاپ:</strong> <span dir="ltr">@F1(deviceSummary.DesktopPercent)٪</span> (@deviceSummary.DesktopImpressions.ToString("N0") نمایش)</li>
+                                <li>📟 <strong>تبلت:</strong> <span dir="ltr">@F1(deviceSummary.TabletPercent)٪</span> (@deviceSummary.TabletImpressions.ToString("N0") نمایش)</li>
                             </ul>
                         }
                         else
@@ -506,7 +509,7 @@
                         <p style="font-size: 11px; color: #475569; line-height: 1.8; margin-bottom: 0;">
                             @if (deviceSummary.HasData)
                             {
-                                <span>در دوره بررسی‌شده سهم کاربران موبایل @deviceSummary.MobilePercent.ToString("0.1")٪ بوده است. بهینه‌سازی سرعت موبایل و مسیر تبدیل مستقیم، اولویت کلیدی افزایش فروش و تماس در @p.Name است.</span>
+                                <span>در دوره بررسی‌شده سهم کاربران موبایل <span dir="ltr">@F1(deviceSummary.MobilePercent)٪</span> بوده است. بهینه‌سازی سرعت موبایل و مسیر تبدیل مستقیم، اولویت کلیدی افزایش فروش و تماس در @p.Name است.</span>
                             }
                             else
                             {
@@ -521,7 +524,7 @@
                 <strong>وضعیت مقایسه دوره‌ای (@periodRange):</strong>
                 @if (hasGsc)
                 {
-                    <span>مجموع <strong>@gsc.TotalImpressions.ToString("N0") نمایش</strong> و <strong>@gsc.TotalClicks.ToString("N0") کلیک ارگانیک</strong> با میانگین نرخ کلیک @((gsc.AverageCtr * 100).ToString("0.2"))٪ ثبت شده است.</span>
+                    <span>مجموع <strong>@gsc.TotalImpressions.ToString("N0") نمایش</strong> و <strong>@gsc.TotalClicks.ToString("N0") کلیک ارگانیک</strong> با میانگین نرخ کلیک <span dir="ltr">@F2(gsc.AverageCtr * 100)٪</span> ثبت شده است.</span>
                 }
                 else
                 {
@@ -559,7 +562,7 @@
                         var textCls = q.Position <= 3 ? "text-success" : (q.Position <= 10 ? "text-primary" : "text-warning");
                         var posStatus = q.Position <= 3 ? "صفحه ۱ (رتبه برتر)" : (q.Position <= 10 ? "صفحه ۱ گوگل" : "صفحه ۲ به بعد");
                         <div class="mb-2 pb-1 border-bottom d-flex justify-content-between align-items-center" style="font-size: 11.5px;">
-                            <div><span class="badge @badgeCls me-2">@q.Position.ToString("0.1")</span> <strong>@q.Key</strong></div>
+                            <div><span class="badge @badgeCls me-2" dir="ltr" style="unicode-bidi: isolate;">@F1(q.Position)</span> <strong>@q.Key</strong></div>
                             <span class="@textCls fw-bold">@posStatus (@q.Impressions.ToString("N0") نمایش)</span>
                         </div>
                     }
@@ -568,9 +571,9 @@
                 {
                     foreach (var kw in localRanks.Keywords.Take(6))
                     {
-                        var rk = kw.CurrentRank > 0 ? kw.CurrentRank.ToString("0.1") : "در انتظار GSC";
+                        var rk = kw.CurrentRank > 0 ? F1(kw.CurrentRank) : "در انتظار GSC";
                         <div class="mb-2 pb-1 border-bottom d-flex justify-content-between align-items-center" style="font-size: 11.5px;">
-                            <div><span class="badge bg-secondary me-2">@rk</span> <strong>@kw.Keyword</strong></div>
+                            <div><span class="badge bg-secondary me-2" dir="ltr" style="unicode-bidi: isolate;">@rk</span> <strong>@kw.Keyword</strong></div>
                             <span class="text-muted">@kw.Difficulty</span>
                         </div>
                     }
@@ -794,7 +797,7 @@
                         <td class="fw-bold text-success">@p.Name (سایت ما)</td>
                         <td class="font-monospace fw-bold">@p.Domain</td>
                         <td class="text-center font-monospace fw-bold text-success">@(hasGsc ? $"{gsc.TotalClicks:N0} کلیک" : "در انتظار GSC")</td>
-                        <td class="text-center font-monospace fw-bold text-success">@(hasGsc && gsc.AveragePosition > 0 ? gsc.AveragePosition.ToString("0.1") : "—")</td>
+                        <td class="text-center font-monospace fw-bold text-success" dir="ltr">@(hasGsc && gsc.AveragePosition > 0 ? F1(gsc.AveragePosition) : "—")</td>
                         <td style="font-size: 10px;">امتیاز سلامت فنی @(healthScore)/100، پایش زنده ساختار صفحه</td>
                         <td style="font-size: 10px;">@(crawl != null && crawl.ActionItems.Count > 0 ? crawl.ActionItems[0] : "تکمیل اتصال سرچ کنسول و توسعه محتوا")</td>
                     </tr>
@@ -802,9 +805,9 @@
                     {
                         <tr>
                             <td class="fw-bold">@c.Name</td>
-                            <td class="font-monospace text-muted">@c.Domain</td>
+                            <td class="font-monospace text-muted" dir="ltr">@c.Domain</td>
                             <td class="text-center font-monospace">@c.EstimatedMonthlyVisits.ToString("N0")+ (برآوردی)</td>
-                            <td class="text-center font-monospace">@c.AveragePosition.ToString("0.1")</td>
+                            <td class="text-center font-monospace" dir="ltr">@F1(c.AveragePosition)</td>
                             <td style="font-size: 10px;">@c.Strengths</td>
                             <td style="font-size: 10px;" class="text-danger">@c.Weaknesses</td>
                         </tr>
@@ -874,7 +877,7 @@
                     {
                         <tr>
                             <td class="fw-bold">@ax.AxisName</td>
-                            <td class="text-center text-primary fw-bold">@ax.OurScore.ToString("0.1")</td>
+                            <td class="text-center text-primary fw-bold" dir="ltr">@F1(ax.OurScore)</td>
                             <td>@ax.GapAnalysis</td>
                             <td>@ax.TacticalCounterAction</td>
                         </tr>
@@ -1018,7 +1021,7 @@
                     </div>
                     <div class="col-3">
                         <div class="p-2 rounded-2" style="background: #f5f3ff; border: 1px solid #c4b5fd;">
-                            <div class="fs-4 fw-bolder" style="color: #7c3aed;">@(hasGsc ? $"{(gsc.AverageCtr * 100):0.2}٪" : "—")</div>
+                            <div class="fs-4 fw-bolder" style="color: #7c3aed;" dir="ltr">@(hasGsc ? $"{F2(gsc.AverageCtr * 100)}٪" : "—")</div>
                             <div class="small text-muted">۳. نرخ کلیک (CTR)</div>
                         </div>
                     </div>
@@ -1116,8 +1119,8 @@
                                 <td class="fw-bold">@c.Label</td>
                                 <td class="text-center font-monospace">@c.Clicks.ToString("N0")</td>
                                 <td class="text-center font-monospace">@c.Impressions.ToString("N0")</td>
-                                <td class="text-center font-monospace">@c.SharePercentage.ToString("0.1")٪</td>
-                                <td class="text-center font-monospace">@c.Position.ToString("0.1")</td>
+                                <td class="text-center font-monospace" dir="ltr">@F1(c.SharePercentage)٪</td>
+                                <td class="text-center font-monospace" dir="ltr">@F1(c.Position)</td>
                             </tr>
                         }
                     </tbody>
@@ -1135,7 +1138,7 @@
                     <div class="p-2 px-3 rounded-2" style="background: #f0fdf4; border: 1px solid #bbf7d0; font-size: 11px;">
                         <strong class="text-success">ترافیک ایران (IRN):</strong>
                         <div class="text-muted mt-1" style="line-height: 1.7;">
-                            @(irnMetric != null ? $"سهم {comp.IranDirectSharePercent:0.1}٪ ({irnMetric.Clicks:N0} کلیک، میانگین رتبه {irnMetric.Position:0.1})." : "هنوز داده تفکیک ایران ثبت نشده است.")
+                            @(irnMetric != null ? $"سهم {F1(comp.IranDirectSharePercent)}٪ ({irnMetric.Clicks:N0} کلیک، میانگین رتبه {F1(irnMetric.Position)})." : "هنوز داده تفکیک ایران ثبت نشده است.")
                         </div>
                     </div>
                 </div>
@@ -1143,7 +1146,7 @@
                     <div class="p-2 px-3 rounded-2" style="background: #fffbeb; border: 1px solid #fde68a; font-size: 11px;">
                         <strong class="text-warning">ترافیک فیلترشکن آلمان (DEU):</strong>
                         <div class="text-muted mt-1" style="line-height: 1.7;">
-                            @(deuMetric != null ? $"سهم {comp.GermanyVpnSharePercent:0.1}٪ ({deuMetric.Clicks:N0} کلیک، میانگین رتبه {deuMetric.Position:0.1})." : "هنوز داده تفکیک آلمان ثبت نشده است.")
+                            @(deuMetric != null ? $"سهم {F1(comp.GermanyVpnSharePercent)}٪ ({deuMetric.Clicks:N0} کلیک، میانگین رتبه {F1(deuMetric.Position)})." : "هنوز داده تفکیک آلمان ثبت نشده است.")
                         </div>
                     </div>
                 </div>
@@ -1297,8 +1300,8 @@
                             <tr>
                                 <td class="fw-bold">@kw.Keyword</td>
                                 <td class="text-center">@kw.TargetCity</td>
-                                <td class="text-center font-monospace">@(kw.CurrentRank > 0 ? kw.CurrentRank.ToString("0.1") : "در انتظار GSC")</td>
-                                <td class="font-monospace text-muted" style="font-size: 9.5px; word-break: break-all;">@kw.BestPerformingUrl</td>
+                                <td class="text-center font-monospace fw-bold" dir="ltr" style="unicode-bidi: isolate;">@(kw.CurrentRank > 0 ? F1(kw.CurrentRank) : "در انتظار GSC")</td>
+                                <td class="font-monospace text-muted text-start" dir="ltr" style="font-size: 9.5px; word-break: break-all; unicode-bidi: isolate;">@kw.BestPerformingUrl</td>
                             </tr>
                         }
                     }

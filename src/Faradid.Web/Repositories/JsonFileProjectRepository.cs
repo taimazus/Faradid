@@ -98,6 +98,19 @@ public sealed class JsonFileProjectRepository : IProjectRepository
                         match.Notes = seed.Notes;
                         modified = true;
                     }
+                    if (match.Domain.Equals("spinora.ir", StringComparison.OrdinalIgnoreCase) &&
+                        (match.Industry.Contains("سیسمونی", StringComparison.OrdinalIgnoreCase) ||
+                         match.Industry.Contains("کالسکه", StringComparison.OrdinalIgnoreCase) ||
+                         match.ClientName.Contains("سیسمونی", StringComparison.OrdinalIgnoreCase) ||
+                         match.ClientName.Contains("نوزاد", StringComparison.OrdinalIgnoreCase) ||
+                         match.Notes.Contains("مادر و کودک", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        match.Name = seed.Name;
+                        match.ClientName = seed.ClientName;
+                        match.Industry = seed.Industry;
+                        match.Notes = seed.Notes;
+                        modified = true;
+                    }
                 }
             }
 
@@ -183,11 +196,11 @@ public sealed class JsonFileProjectRepository : IProjectRepository
                 Id = Guid.Parse("44444444-4444-4444-4444-444444444444"),
                 Name = "اسپینورا (Spinora)",
                 Domain = "spinora.ir",
-                ClientName = "مجموعه سیسمونی و کالای نوزاد اسپینورا",
-                Industry = "سیسمونی نوزاد، کالسکه و صندلی خودرو کودک",
+                ClientName = "پلتفرم گردونه شانس آنلاین اسپینورا",
+                Industry = "ساخت گردونه شانس آنلاین، گیمیفیکیشن و افزایش فروش فروشگاه‌ها",
                 LocalSourcePath = @"F:\Projects\Spinora.ir",
                 TargetReportPath = @"App_Data/exports/spinora",
-                Notes = "فروشگاه آنلاین محصولات لوکس و استاندارد مادر و کودک",
+                Notes = "پلتفرم ساخت گردونه شانس آنلاین و کمپین‌های بازاریابی تعاملی برای سایت، فروشگاه اینترنتی و اینستاگرام",
                 OwnerUsername = "spinora",
                 OwnerEmail = "support@spinora.ir",
                 CreatedAtUtc = DateTime.UtcNow.AddDays(-30),

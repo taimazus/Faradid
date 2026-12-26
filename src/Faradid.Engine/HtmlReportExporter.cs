@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -62,6 +63,8 @@ public sealed class HtmlReportExporter : IReportExporter
     }
 
     private static string E(string? value) => WebUtility.HtmlEncode(value ?? string.Empty);
+    private static string F1(double value) => value.ToString("0.0", CultureInfo.InvariantCulture);
+    private static string F2(double value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 
     public static string GenerateHtmlContent(FaradidMasterReport report)
     {
@@ -105,7 +108,7 @@ public sealed class HtmlReportExporter : IReportExporter
             : "در انتظار اتصال سرچ کنسول (پایش خزش واقعی سایت)";
 
         string impDeltaLabel = hasGsc && comp.ImpressionsDelta.PreviousValue > 0
-            ? $"{(comp.ImpressionsDelta.PercentageDelta >= 0 ? "+" : "")}{comp.ImpressionsDelta.PercentageDelta:0.1}٪ نسبت به دوره قبل"
+            ? $"{(comp.ImpressionsDelta.PercentageDelta >= 0 ? "+" : "")}{F1(comp.ImpressionsDelta.PercentageDelta)}٪ نسبت به دوره قبل"
             : (hasGsc ? $"بازه: {periodRange}" : "بدون آمار ساختگی — در انتظار GSC");
 
         var sb = new StringBuilder();
@@ -310,15 +313,15 @@ public sealed class HtmlReportExporter : IReportExporter
         sb.AppendLine("        <div style=\"display: grid; grid-template-columns: 1fr 1.5fr; gap: 12px; margin-bottom: 12px;\">");
         if (deviceSummary.HasData)
         {
-            sb.AppendLine($"          <div style=\"background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;\"><div style=\"font-weight: bold; font-size: 12px; margin-bottom: 6px;\">توزیع ترافیک بر حسب دستگاه:</div><ul style=\"list-style: none; padding: 0; margin: 0; font-size: 11px; line-height: 2;\"><li>📱 <strong>موبایل:</strong> <span style=\"color:#0284c7; font-weight:bold;\">{deviceSummary.MobilePercent:0.1}٪</span> ({deviceSummary.MobileImpressions:N0} نمایش • {deviceSummary.MobileClicks:N0} کلیک)</li><li>💻 <strong>دسکتاپ:</strong> {deviceSummary.DesktopPercent:0.1}٪ ({deviceSummary.DesktopImpressions:N0} نمایش)</li><li>📟 <strong>تبلت:</strong> {deviceSummary.TabletPercent:0.1}٪ ({deviceSummary.TabletImpressions:N0} نمایش)</li></ul></div>");
+            sb.AppendLine($"          <div style=\"background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;\"><div style=\"font-weight: bold; font-size: 12px; margin-bottom: 6px;\">توزیع ترافیک بر حسب دستگاه:</div><ul style=\"list-style: none; padding: 0; margin: 0; font-size: 11px; line-height: 2;\"><li>📱 <strong>موبایل:</strong> <span style=\"color:#0284c7; font-weight:bold;\">{F1(deviceSummary.MobilePercent)}٪</span> ({deviceSummary.MobileImpressions:N0} نمایش • {deviceSummary.MobileClicks:N0} کلیک)</li><li>💻 <strong>دسکتاپ:</strong> {F1(deviceSummary.DesktopPercent)}٪ ({deviceSummary.DesktopImpressions:N0} نمایش)</li><li>📟 <strong>تبلت:</strong> {F1(deviceSummary.TabletPercent)}٪ ({deviceSummary.TabletImpressions:N0} نمایش)</li></ul></div>");
         }
         else
         {
             sb.AppendLine("          <div style=\"background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;\"><div style=\"font-weight: bold; font-size: 12px; margin-bottom: 6px;\">توزیع ترافیک بر حسب دستگاه:</div><p style=\"font-size: 11px; color: #64748b; margin: 0;\">تفکیک دستگاه (موبایل/دسکتاپ) پس از اتصال به Google Search Console یا آپلود CSV ثبت می‌شود.</p></div>");
         }
-        sb.AppendLine($"          <div style=\"background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;\"><div style=\"font-weight: bold; font-size: 12px; margin-bottom: 6px;\">تحلیل رفتار جستجوگران در صنف {E(p.Industry)}:</div><p style=\"font-size: 11px; color: #475569; line-height: 1.8; margin: 0;\">{(deviceSummary.HasData ? $"در دوره بررسی‌شده سهم کاربران موبایل {deviceSummary.MobilePercent:0.1}٪ بوده است. بهینه‌سازی سرعت موبایل و مسیر تبدیل مستقیم، اولویت کلیدی افزایش فروش در {E(p.Name)} است." : $"پایش رفتار جستجوگران برای وب‌سایت {E(p.Domain)} با تمرکز بر سرعت موبایل و تجربه کاربری در حال انجام است.")}</p></div>");
+        sb.AppendLine($"          <div style=\"background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;\"><div style=\"font-weight: bold; font-size: 12px; margin-bottom: 6px;\">تحلیل رفتار جستجوگران در صنف {E(p.Industry)}:</div><p style=\"font-size: 11px; color: #475569; line-height: 1.8; margin: 0;\">{(deviceSummary.HasData ? $"در دوره بررسی‌شده سهم کاربران موبایل {F1(deviceSummary.MobilePercent)}٪ بوده است. بهینه‌سازی سرعت موبایل و مسیر تبدیل مستقیم، اولویت کلیدی افزایش فروش در {E(p.Name)} است." : $"پایش رفتار جستجوگران برای وب‌سایت {E(p.Domain)} با تمرکز بر سرعت موبایل و تجربه کاربری در حال انجام است.")}</p></div>");
         sb.AppendLine("        </div>");
-        sb.AppendLine($"        <div class=\"a4-callout\"><strong>وضعیت مقایسه دوره‌ای ({E(periodRange)}):</strong> {(hasGsc ? $"مجموع {gsc.TotalImpressions:N0} نمایش و {gsc.TotalClicks:N0} کلیک ارگانیک با میانگین نرخ کلیک {gsc.AverageCtr * 100:0.2}٪ ثبت شده است." : "این پروژه در وضعیت اولیه پایش است؛ با اتصال سرچ کنسول، مقایسه دوره‌ای به صورت خودکار تکمیل می‌شود.")}</div>");
+        sb.AppendLine($"        <div class=\"a4-callout\"><strong>وضعیت مقایسه دوره‌ای ({E(periodRange)}):</strong> {(hasGsc ? $"مجموع {gsc.TotalImpressions:N0} نمایش و {gsc.TotalClicks:N0} کلیک ارگانیک با میانگین نرخ کلیک {F2(gsc.AverageCtr * 100)}٪ ثبت شده است." : "این پروژه در وضعیت اولیه پایش است؛ با اتصال سرچ کنسول، مقایسه دوره‌ای به صورت خودکار تکمیل می‌شود.")}</div>");
         sb.AppendLine("      </div>");
         sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {E(p.Domain)} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۲ از ۱۴</div></div>");
         sb.AppendLine("    </div>");
@@ -335,15 +338,15 @@ public sealed class HtmlReportExporter : IReportExporter
             {
                 var badgeColor = q.Position <= 3 ? "#16a34a" : (q.Position <= 10 ? "#0284c7" : "#f59e0b");
                 var posStatus = q.Position <= 3 ? "صفحه ۱ (رتبه برتر)" : (q.Position <= 10 ? "صفحه ۱ گوگل" : "صفحه ۲ به بعد");
-                sb.AppendLine($"          <div style=\"display:flex; justify-content:space-between; margin-bottom:6px; border-bottom:1px solid #f1f5f9; padding-bottom:4px;\"><div><span style=\"background:{badgeColor};color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;margin-left:6px;\">{q.Position:0.1}</span> <strong>{E(q.Key)}</strong></div><span style=\"color:{badgeColor};font-weight:bold;\">{posStatus} ({q.Impressions:N0} نمایش)</span></div>");
+                sb.AppendLine($"          <div style=\"display:flex; justify-content:space-between; margin-bottom:6px; border-bottom:1px solid #f1f5f9; padding-bottom:4px;\"><div><span dir=\"ltr\" style=\"unicode-bidi:isolate;background:{badgeColor};color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;margin-left:6px;\">{F1(q.Position)}</span> <strong>{E(q.Key)}</strong></div><span style=\"color:{badgeColor};font-weight:bold;\">{posStatus} ({q.Impressions:N0} نمایش)</span></div>");
             }
         }
         else if (localRanks != null && localRanks.Keywords.Count > 0)
         {
             foreach (var kw in localRanks.Keywords.Take(6))
             {
-                var rankLabel = kw.CurrentRank > 0 ? kw.CurrentRank.ToString("0.1") : "در انتظار GSC";
-                sb.AppendLine($"          <div style=\"display:flex; justify-content:space-between; margin-bottom:6px; border-bottom:1px solid #f1f5f9; padding-bottom:4px;\"><div><span style=\"background:#64748b;color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;margin-left:6px;\">{rankLabel}</span> <strong>{E(kw.Keyword)}</strong></div><span style=\"color:#64748b;\">{E(kw.Difficulty)}</span></div>");
+                var rankLabel = kw.CurrentRank > 0 ? F1(kw.CurrentRank) : "در انتظار GSC";
+                sb.AppendLine($"          <div style=\"display:flex; justify-content:space-between; margin-bottom:6px; border-bottom:1px solid #f1f5f9; padding-bottom:4px;\"><div><span dir=\"ltr\" style=\"unicode-bidi:isolate;background:#64748b;color:white;padding:1px 6px;border-radius:4px;font-size:9.5px;margin-left:6px;\">{rankLabel}</span> <strong>{E(kw.Keyword)}</strong></div><span style=\"color:#64748b;\">{E(kw.Difficulty)}</span></div>");
             }
         }
         else
@@ -427,10 +430,10 @@ public sealed class HtmlReportExporter : IReportExporter
         sb.AppendLine("        <table class=\"a4-table\">");
         sb.AppendLine("          <thead><tr><th style=\"width:18%;\">نام مرکز / برند</th><th style=\"width:15%;\">دامنه</th><th style=\"width:13%;text-align:center;\">ترافیک / کلیک</th><th style=\"width:11%;text-align:center;\">رتبه میانگین</th><th style=\"width:23%;\">نقاط قوت محوری</th><th style=\"width:20%;\">نقاط قابل بهبود</th></tr></thead>");
         sb.AppendLine("          <tbody>");
-        sb.AppendLine($"            <tr style=\"background:#f0fdf4;\"><td style=\"font-weight:bold;color:#16a34a;\">{E(p.Name)} (سایت ما)</td><td style=\"font-family:monospace;font-weight:bold;\">{E(p.Domain)}</td><td style=\"text-align:center;font-family:monospace;font-weight:bold;color:#16a34a;\">{(hasGsc ? $"{gsc.TotalClicks:N0} کلیک" : "در انتظار GSC")}</td><td style=\"text-align:center;font-family:monospace;font-weight:bold;color:#16a34a;\">{(hasGsc && gsc.AveragePosition > 0 ? gsc.AveragePosition.ToString("0.1") : "—")}</td><td style=\"font-size:10px;\">امتیاز سلامت فنی {healthScore}/100، پایش زنده ساختار صفحه</td><td style=\"font-size:10px;\">{(crawl != null && crawl.ActionItems.Count > 0 ? E(crawl.ActionItems[0]) : "تکمیل اتصال سرچ کنسول و توسعه محتوا")}</td></tr>");
+        sb.AppendLine($"            <tr style=\"background:#f0fdf4;\"><td style=\"font-weight:bold;color:#16a34a;\">{E(p.Name)} (سایت ما)</td><td style=\"font-family:monospace;font-weight:bold;\">{E(p.Domain)}</td><td style=\"text-align:center;font-family:monospace;font-weight:bold;color:#16a34a;\">{(hasGsc ? $"{gsc.TotalClicks:N0} کلیک" : "در انتظار GSC")}</td><td dir=\"ltr\" style=\"text-align:center;font-family:monospace;font-weight:bold;color:#16a34a;unicode-bidi:isolate;\">{(hasGsc && gsc.AveragePosition > 0 ? F1(gsc.AveragePosition) : "—")}</td><td style=\"font-size:10px;\">امتیاز سلامت فنی {healthScore}/100، پایش زنده ساختار صفحه</td><td style=\"font-size:10px;\">{(crawl != null && crawl.ActionItems.Count > 0 ? E(crawl.ActionItems[0]) : "تکمیل اتصال سرچ کنسول و توسعه محتوا")}</td></tr>");
         foreach (var c in competitors.Competitors.Take(4))
         {
-            sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">{E(c.Name)}</td><td style=\"font-family:monospace;color:#64748b;\">{E(c.Domain)}</td><td style=\"text-align:center;font-family:monospace;\">{c.EstimatedMonthlyVisits:N0}+ (برآوردی)</td><td style=\"text-align:center;font-family:monospace;\">{c.AveragePosition:0.1}</td><td style=\"font-size:10px;\">{E(c.Strengths)}</td><td style=\"font-size:10px;color:#dc2626;\">{E(c.Weaknesses)}</td></tr>");
+            sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">{E(c.Name)}</td><td style=\"font-family:monospace;color:#64748b;\">{E(c.Domain)}</td><td style=\"text-align:center;font-family:monospace;\">{c.EstimatedMonthlyVisits:N0}+ (برآوردی)</td><td dir=\"ltr\" style=\"text-align:center;font-family:monospace;unicode-bidi:isolate;\">{F1(c.AveragePosition)}</td><td style=\"font-size:10px;\">{E(c.Strengths)}</td><td style=\"font-size:10px;color:#dc2626;\">{E(c.Weaknesses)}</td></tr>");
         }
         sb.AppendLine("          </tbody>");
         sb.AppendLine("        </table>");
@@ -454,7 +457,7 @@ public sealed class HtmlReportExporter : IReportExporter
         sb.AppendLine("          <tbody>");
         foreach (var ax in competitors.ComparisonAxes)
         {
-            sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">{E(ax.AxisName)}</td><td style=\"text-align:center;font-weight:bold;color:#0284c7;\">{ax.OurScore:0.1}</td><td>{E(ax.GapAnalysis)}</td><td>{E(ax.TacticalCounterAction)}</td></tr>");
+            sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">{E(ax.AxisName)}</td><td dir=\"ltr\" style=\"text-align:center;font-weight:bold;color:#0284c7;unicode-bidi:isolate;\">{F1(ax.OurScore)}</td><td>{E(ax.GapAnalysis)}</td><td>{E(ax.TacticalCounterAction)}</td></tr>");
         }
         sb.AppendLine("          </tbody>");
         sb.AppendLine("        </table>");
@@ -516,7 +519,7 @@ public sealed class HtmlReportExporter : IReportExporter
         sb.AppendLine("          <div style=\"display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center;\">");
         sb.AppendLine($"            <div style=\"background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:8px;\"><div style=\"font-size:18px; font-weight:900; color:#0284c7;\">{(hasGsc ? gsc.TotalImpressions.ToString("N0") : "—")}</div><div style=\"font-size:10px; color:#64748b;\">۱. نمایش در گوگل</div></div>");
         sb.AppendLine($"            <div style=\"background:#f0fdf4; border:1px solid #86efac; border-radius:6px; padding:8px;\"><div style=\"font-size:18px; font-weight:900; color:#16a34a;\">{(hasGsc ? gsc.TotalClicks.ToString("N0") : "—")}</div><div style=\"font-size:10px; color:#64748b;\">۲. کلیک و ورود به سایت</div></div>");
-        sb.AppendLine($"            <div style=\"background:#f5f3ff; border:1px solid #c4b5fd; border-radius:6px; padding:8px;\"><div style=\"font-size:18px; font-weight:900; color:#7c3aed;\">{(hasGsc ? $"{gsc.AverageCtr * 100:0.2}٪" : "—")}</div><div style=\"font-size:10px; color:#64748b;\">۳. نرخ کلیک (CTR)</div></div>");
+        sb.AppendLine($"            <div style=\"background:#f5f3ff; border:1px solid #c4b5fd; border-radius:6px; padding:8px;\"><div style=\"font-size:18px; font-weight:900; color:#7c3aed;\">{(hasGsc ? $"{F2(gsc.AverageCtr * 100)}٪" : "—")}</div><div style=\"font-size:10px; color:#64748b;\">۳. نرخ کلیک (CTR)</div></div>");
         sb.AppendLine("            <div style=\"background:#fff1f2; border:1px solid #fda4af; border-radius:6px; padding:8px;\"><div style=\"font-size:16px; font-weight:900; color:#dc2626;\">نیازمند GA4</div><div style=\"font-size:10px; color:#64748b;\">۴. ردیابی تماس/سفارش</div></div>");
         sb.AppendLine("          </div>");
         sb.AppendLine("        </div>");
@@ -549,7 +552,7 @@ public sealed class HtmlReportExporter : IReportExporter
             sb.AppendLine("        <table class=\"a4-table\"><thead><tr><th>کشور</th><th style=\"text-align:center;\">کلیک</th><th style=\"text-align:center;\">نمایش</th><th style=\"text-align:center;\">سهم</th><th style=\"text-align:center;\">میانگین رتبه</th></tr></thead><tbody>");
             foreach (var c in gsc.CountryBreakdown.Take(5))
             {
-                sb.AppendLine($"          <tr><td style=\"font-weight:bold;\">{E(c.Label)}</td><td style=\"text-align:center;font-family:monospace;\">{c.Clicks:N0}</td><td style=\"text-align:center;font-family:monospace;\">{c.Impressions:N0}</td><td style=\"text-align:center;font-family:monospace;\">{c.SharePercentage:0.1}٪</td><td style=\"text-align:center;font-family:monospace;\">{c.Position:0.1}</td></tr>");
+                sb.AppendLine($"          <tr><td style=\"font-weight:bold;\">{E(c.Label)}</td><td style=\"text-align:center;font-family:monospace;\">{c.Clicks:N0}</td><td style=\"text-align:center;font-family:monospace;\">{c.Impressions:N0}</td><td dir=\"ltr\" style=\"text-align:center;font-family:monospace;unicode-bidi:isolate;\">{F1(c.SharePercentage)}٪</td><td dir=\"ltr\" style=\"text-align:center;font-family:monospace;unicode-bidi:isolate;\">{F1(c.Position)}</td></tr>");
             }
             sb.AppendLine("        </tbody></table>");
         }
@@ -558,8 +561,8 @@ public sealed class HtmlReportExporter : IReportExporter
             sb.AppendLine("        <div class=\"a4-callout a4-callout-amber\">تفکیک جغرافیایی (IRN در برابر DEU) پس از اتصال به Google Search Console یا آپلود فایل CSV کشورها نمایش داده می‌شود.</div>");
         }
         sb.AppendLine("        <div style=\"display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px;\">");
-        sb.AppendLine($"          <div style=\"background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; padding:10px; font-size:11px;\"><strong style=\"color:#16a34a;\">ترافیک ایران (IRN):</strong><div style=\"color:#475569; line-height:1.7; margin-top:4px;\">{(irnMetric != null ? $"سهم {comp.IranDirectSharePercent:0.1}٪ ({irnMetric.Clicks:N0} کلیک، میانگین رتبه {irnMetric.Position:0.1})." : "هنوز داده تفکیک ایران ثبت نشده است.")}</div></div>");
-        sb.AppendLine($"          <div style=\"background:#fffbeb; border:1px solid #fde68a; border-radius:6px; padding:10px; font-size:11px;\"><strong style=\"color:#d97706;\">ترافیک فیلترشکن آلمان (DEU):</strong><div style=\"color:#475569; line-height:1.7; margin-top:4px;\">{(deuMetric != null ? $"سهم {comp.GermanyVpnSharePercent:0.1}٪ ({deuMetric.Clicks:N0} کلیک، میانگین رتبه {deuMetric.Position:0.1})." : "هنوز داده تفکیک آلمان ثبت نشده است.")}</div></div>");
+        sb.AppendLine($"          <div style=\"background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; padding:10px; font-size:11px;\"><strong style=\"color:#16a34a;\">ترافیک ایران (IRN):</strong><div style=\"color:#475569; line-height:1.7; margin-top:4px;\">{(irnMetric != null ? $"سهم {F1(comp.IranDirectSharePercent)}٪ ({irnMetric.Clicks:N0} کلیک، میانگین رتبه {F1(irnMetric.Position)})." : "هنوز داده تفکیک ایران ثبت نشده است.")}</div></div>");
+        sb.AppendLine($"          <div style=\"background:#fffbeb; border:1px solid #fde68a; border-radius:6px; padding:10px; font-size:11px;\"><strong style=\"color:#d97706;\">ترافیک فیلترشکن آلمان (DEU):</strong><div style=\"color:#475569; line-height:1.7; margin-top:4px;\">{(deuMetric != null ? $"سهم {F1(comp.GermanyVpnSharePercent)}٪ ({deuMetric.Clicks:N0} کلیک، میانگین رتبه {F1(deuMetric.Position)})." : "هنوز داده تفکیک آلمان ثبت نشده است.")}</div></div>");
         sb.AppendLine("        </div>");
         sb.AppendLine("      </div>");
         sb.AppendLine($"      <div class=\"a4-footer\"><div>شرکت راهکار الکترونیک سهند (ثبت ۳۲۹۹۵) | پرتال: {E(p.Domain)} | تلفن: ۰۴۱-۳۳۳۶۰۸۵۲</div><div>صفحه ۹ از ۱۴</div></div>");
@@ -617,8 +620,8 @@ public sealed class HtmlReportExporter : IReportExporter
         {
             foreach (var kw in localRanks.Keywords.Take(6))
             {
-                var rk = kw.CurrentRank > 0 ? kw.CurrentRank.ToString("0.1") : "در انتظار GSC";
-                sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">{E(kw.Keyword)}</td><td style=\"text-align:center;\">{E(kw.TargetCity)}</td><td style=\"text-align:center;font-family:monospace;\">{rk}</td><td style=\"font-family:monospace;font-size:9.5px;word-break:break-all;\">{E(kw.BestPerformingUrl)}</td></tr>");
+                var rk = kw.CurrentRank > 0 ? F1(kw.CurrentRank) : "در انتظار GSC";
+                sb.AppendLine($"            <tr><td style=\"font-weight:bold;\">{E(kw.Keyword)}</td><td style=\"text-align:center;\">{E(kw.TargetCity)}</td><td dir=\"ltr\" style=\"text-align:center;font-family:monospace;font-weight:bold;unicode-bidi:isolate;\">{rk}</td><td dir=\"ltr\" style=\"font-family:monospace;font-size:9.5px;word-break:break-all;text-align:left;unicode-bidi:isolate;\">{E(kw.BestPerformingUrl)}</td></tr>");
             }
         }
         else

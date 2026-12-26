@@ -182,8 +182,11 @@ public sealed class CentralAuthClient : ICentralAuthClient
             var isSuperAdmin = username.Equals("superadmin", StringComparison.OrdinalIgnoreCase) ||
                                username.Equals("admin", StringComparison.OrdinalIgnoreCase) ||
                                username.Equals("sahand", StringComparison.OrdinalIgnoreCase) ||
+                               username.Equals("salva", StringComparison.OrdinalIgnoreCase) ||
+                               username.Equals("nosrati", StringComparison.OrdinalIgnoreCase) ||
                                email.Equals("admin@irres.ir", StringComparison.OrdinalIgnoreCase) ||
                                email.Equals("salva@irres.ir", StringComparison.OrdinalIgnoreCase) ||
+                               email.Equals("nosrati@irres.ir", StringComparison.OrdinalIgnoreCase) ||
                                email.Equals("superadmin@irres.ir", StringComparison.OrdinalIgnoreCase) ||
                                rolesList.Any(r =>
                                    r.Equals("Admin", StringComparison.OrdinalIgnoreCase) ||

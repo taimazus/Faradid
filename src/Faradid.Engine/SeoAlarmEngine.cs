@@ -91,8 +91,8 @@ public sealed class SeoAlarmEngine : ISeoAlarmEngine
                     ProjectId = project.Id,
                     Domain = project.Domain,
                     Title = "هشدار افت محسوس ترافیک ارگانیک ماهانه",
-                    Message = $"ترافیک ارگانیک ورودی سایت در دوره اخیر {Math.Abs(clickChangePct):0.1}٪ کاهش داشته است ({current.TotalClicks} کلیک در برابر {previous.TotalClicks} در دوره قبل).",
-                    MetricTrigger = $"افت {Math.Abs(clickChangePct):0.1}٪ در کلیک‌ها",
+                    Message = $"ترافیک ارگانیک ورودی سایت در دوره اخیر {Math.Abs(clickChangePct).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}٪ کاهش داشته است ({current.TotalClicks} کلیک در برابر {previous.TotalClicks} در دوره قبل).",
+                    MetricTrigger = $"افت {Math.Abs(clickChangePct).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}٪ در کلیک‌ها",
                     RecommendedAction = "بررسی وضعیت ایندکس صفحات اصلی، بررسی اعمال الگوریتم‌های جدید هسته گوگل و پایش ثبات پاسخ‌دهی سرور.",
                     Severity = SeoAlertSeverity.Critical
                 });
@@ -112,8 +112,8 @@ public sealed class SeoAlarmEngine : ISeoAlarmEngine
                         ProjectId = project.Id,
                         Domain = project.Domain,
                         Title = $"هشدار افت رتبه در کوئری کلیدی «{curQ.Key}»",
-                        Message = $"رتبه عبارت تجاری «{curQ.Key}» با افت {curQ.Position - prevQ.Position:0.1} پله‌ای از جایگاه {prevQ.Position:0.1} به رتبه {curQ.Position:0.1} تنزل یافته است.",
-                        MetricTrigger = $"تنزل {curQ.Position - prevQ.Position:0.1} رتبه در سرپ",
+                        Message = $"رتبه عبارت تجاری «{curQ.Key}» با افت {(curQ.Position - prevQ.Position).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} پله‌ای از جایگاه {prevQ.Position.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} به رتبه {curQ.Position.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} تنزل یافته است.",
+                        MetricTrigger = $"تنزل {(curQ.Position - prevQ.Position).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} رتبه در سرپ",
                         RecommendedAction = "بهینه‌سازی تگ عنوان و هدینگ H1، افزایش محتوای عمیق متنی صفحه و دریافت استنادهای جدید رپورتاژی.",
                         Severity = SeoAlertSeverity.Warning
                     });

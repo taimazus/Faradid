@@ -283,6 +283,181 @@ public sealed class SecurityAndAuditTests
         Assert.False(LocalAuthVerifier.VerifyPassword(user, "wrong"));
     }
 
+    [Fact]
+    public void NosratiUser_HasAdminAccess_ForEditingProjects()
+    {
+        var ssoPrincipal = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, "nosrati-id"),
+            new Claim(ClaimTypes.Name, "خانم مهندس سلوی نصرتی بیگزاده"),
+            new Claim(ClaimTypes.Email, "nosrati@irres.ir"),
+            new Claim("Username", "nosrati"),
+            new Claim(ClaimTypes.Role, "Client")
+        }, "TestAuth"));
+
+        Assert.True(Faradid.Core.Security.UserAccessHelper.IsAdmin(ssoPrincipal));
+    }
+
+    [Fact]
+    public async Task SpinoraSeedProject_ReflectsGamificationWheelAndNotSismooni_AndAutoMigratesPoisonedJson()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"faradid_spinora_test_{Guid.NewGuid():N}");
+        var appData = Path.Combine(tempRoot, "App_Data");
+        Directory.CreateDirectory(appData);
+        try
+        {
+            var poisoned = new List<ProjectProfile>
+            {
+                new()
+                {
+                    Id = Guid.Parse("44444444-4444-4444-4444-444444444444"),
+                    Name = "اسپینورا (Spinora)",
+                    Domain = "spinora.ir",
+                    ClientName = "مجموعه سیسمونی و کالای نوزاد اسپینورا",
+                    Industry = "سیسمونی نوزاد، کالسکه و صندلی خودرو کودک",
+                    Notes = "فروشگاه آنلاین محصولات لوکس و استاندارد مادر و کودک",
+                    OwnerUsername = "spinora"
+                }
+            };
+            await File.WriteAllTextAsync(Path.Combine(appData, "projects.json"), System.Text.Json.JsonSerializer.Serialize(poisoned));
+
+            var env = new TestWebHostEnvironment(tempRoot);
+            var repo = new JsonFileProjectRepository(env, NullLogger<JsonFileProjectRepository>.Instance);
+            var spinora = await repo.GetProjectByIdAsync(Guid.Parse("44444444-4444-4444-4444-444444444444"));
+
+            Assert.NotNull(spinora);
+            Assert.DoesNotContain("سیسمونی", spinora!.Industry);
+            Assert.DoesNotContain("سیسمونی", spinora.ClientName);
+            Assert.DoesNotContain("مادر و کودک", spinora.Notes);
+            Assert.Contains("گردونه شانس", spinora.Industry);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
+        }
+    }
+
+    [Fact]
+    public async Task HtmlReportExporter_FormatsKeywordRanksWithActualDecimal_NeverLiteralDotOne()
+    {
+        var proj = new ProjectProfile { Id = Guid.NewGuid(), Name = "یونارک دیسک تراش", Domain = "yonarak.com", ClientName = "یونارک", Industry = "دیسک تراش" };
+        var gsc = new GscPeriodSummary
+        {
+            IsLiveData = true,
+            TotalClicks = 581,
+            TotalImpressions = 11266,
+            AverageCtr = 0.0516,
+            AveragePosition = 5.6,
+            TopQueries = new List<GscDimensionAggregate>
+            {
+                new() { Key = "یوناراک", Clicks = 31, Impressions = 38, Position = 1.3, Ctr = 0.815 },
+                new() { Key = "معایب تراش دیسک درجا", Clicks = 8, Impressions = 152, Position = 4.3, Ctr = 0.052 }
+            }
+        };
+        var report = new FaradidMasterReport
+        {
+            Project = proj,
+            CurrentPeriod = gsc,
+            Comparative = new ComparativeMetrics(),
+            LocalRanks = new LocalRankTrackingSummary
+            {
+                ProjectId = proj.Id,
+                Domain = "yonarak.com",
+                IsSyncedFromGsc = true,
+                DataSource = "Google Search Console API (sc-domain:yonarak.com)",
+                Keywords = new List<LocalKeywordRank>
+                {
+                    new() { Keyword = "یوناراک", TargetCity = "تبریز", CurrentRank = 1.3, PreviousRank = 1.3, BestPerformingUrl = "https://yonarak.com/" },
+                    new() { Keyword = "معایب تراش دیسک درجا", TargetCity = "تبریز", CurrentRank = 4.3, PreviousRank = 4.3, BestPerformingUrl = "https://yonarak.com/blog/test/" }
+                }
+            },
+            Competitors = new CompetitorBenchmarkReport(),
+            AiSynthesis = await new FaradidAiCopilot().GenerateInsightsAsync(proj, gsc, new ComparativeMetrics(), new CompetitorBenchmarkReport(), null)
+        };
+
+        var html = HtmlReportExporter.GenerateHtmlContent(report);
+
+        Assert.Contains("1.3", html);
+        Assert.Contains("4.3", html);
+        Assert.Contains("5.6", html);
+        Assert.Contains("5.16٪", html);
+
+        var localSectionIdx = html.IndexOf("فهرست کلیدواژه‌های محلی و عناوین رصدشده", StringComparison.Ordinal);
+        Assert.True(localSectionIdx > 0);
+        var localSection = html.Substring(localSectionIdx, Math.Min(1500, html.Length - localSectionIdx));
+        Assert.Contains(">1.3<", localSection);
+        Assert.Contains(">4.3<", localSection);
+        Assert.DoesNotContain(">1.1<", localSection);
+        Assert.DoesNotContain(">4.1<", localSection);
+    }
+
+    [Fact]
+    public async Task ProjectController_EditProject_UpdatesFieldsForAuthorizedUser_AndRejectsUnauthorizedUser()
+    {
+        var project = new ProjectProfile
+        {
+            Id = Guid.NewGuid(),
+            Name = "اسپینورا قدیم",
+            Domain = "spinora.ir",
+            ClientName = "سیسمونی",
+            Industry = "سیسمونی نوزاد",
+            OwnerUsername = "spinora"
+        };
+        var repo = new InMemoryRepo(new[] { project });
+        var controller = new ProjectController(
+            repo,
+            new LocalSourceAuditor(),
+            new GscDataParser(),
+            new ComparativeAnalyticsEngine(),
+            new CompetitorBenchmarkingEngine(),
+            new FaradidAiCopilot(),
+            new HtmlReportExporter(),
+            NullLogger<ProjectController>.Instance);
+
+        // 1. Unauthorized user blocked
+        var intruder = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.Role, "Client"),
+            new Claim("Username", "otherclient")
+        }, "TestAuth"));
+        var ctx1 = new DefaultHttpContext { User = intruder };
+        controller.ControllerContext = new ControllerContext { HttpContext = ctx1 };
+        controller.TempData = new TempDataDictionary(ctx1, new DummyTempDataProvider());
+
+        await controller.EditProject(project.Id, "هک", null, null, "هک", null, null, null, null, null, null, null);
+        Assert.Equal("اسپینورا قدیم", project.Name);
+
+        // 2. Authorized specialist (nosrati) updates project cleanly
+        var nosrati = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim("Username", "nosrati"),
+            new Claim(ClaimTypes.Email, "nosrati@irres.ir")
+        }, "TestAuth"));
+        var ctx2 = new DefaultHttpContext { User = nosrati };
+        controller.ControllerContext = new ControllerContext { HttpContext = ctx2 };
+        controller.TempData = new TempDataDictionary(ctx2, new DummyTempDataProvider());
+
+        await controller.EditProject(
+            project.Id,
+            "اسپینورا (Spinora)",
+            "spinora.ir",
+            "پلتفرم گردونه شانس اسپینورا",
+            "ساخت گردونه شانس آنلاین و افزایش فروش",
+            @"F:\Projects\Spinora.ir",
+            "App_Data/exports/spinora",
+            "spinora",
+            "support@spinora.ir",
+            null,
+            "competitor1.ir",
+            "یادداشت به‌روزشده");
+
+        Assert.Equal("اسپینورا (Spinora)", project.Name);
+        Assert.Equal("پلتفرم گردونه شانس اسپینورا", project.ClientName);
+        Assert.Equal("ساخت گردونه شانس آنلاین و افزایش فروش", project.Industry);
+        Assert.Equal("یادداشت به‌روزشده", project.Notes);
+        Assert.Contains("competitor1.ir", project.CompetitorDomains);
+    }
+
     private sealed class CountingHttpHandler : System.Net.Http.HttpMessageHandler
     {
         private readonly Action _onCall;

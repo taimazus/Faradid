@@ -132,7 +132,7 @@ public sealed class CompetitorBenchmarkingEngine : ICompetitorBenchmarkingEngine
             var baseScore = c.IsLiveMeasured && c.TechnicalScore.HasValue ? c.TechnicalScore.Value * 0.92 : (c.DomainAuthority > 0 ? c.DomainAuthority * 0.95 : 55.0);
             axis1.CompetitorScores[c.Name] = Math.Clamp(Math.Round(baseScore, 1), 30.0, 95.0);
         }
-        axis1.GapAnalysis = $"در دوره اخیر {gsc.TotalImpressions:N0} ایمپرشن و {gsc.TotalClicks:N0} کلیک با میانگین رتبه {gsc.AveragePosition:0.1} ثبت شده است.";
+        axis1.GapAnalysis = $"در دوره اخیر {gsc.TotalImpressions:N0} ایمپرشن و {gsc.TotalClicks:N0} کلیک با میانگین رتبه {gsc.AveragePosition.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} ثبت شده است.";
         axis1.TacticalCounterAction = $"ایجاد صفحات راهنمای خرید و مقایسه فنی در حوزه «{project.Industry}» برای جذب ترافیک غیربرندی.";
         axes.Add(axis1);
 
@@ -175,7 +175,7 @@ public sealed class CompetitorBenchmarkingEngine : ICompetitorBenchmarkingEngine
                 axis3.CompetitorScores[c.Name] = c.TechnicalScore ?? 55.0;
             }
         }
-        axis3.GapAnalysis = $"سهم ترافیک موبایل {mobileShare:0.1}٪ است؛ پایداری و سرعت نسخه موبایل مزیت کلیدی تبدیل مشتری است.";
+        axis3.GapAnalysis = $"سهم ترافیک موبایل {mobileShare.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}٪ است؛ پایداری و سرعت نسخه موبایل مزیت کلیدی تبدیل مشتری است.";
         axis3.TacticalCounterAction = "بهینه‌سازی تصاویر، فعال‌سازی کش سمت سرور و استفاده از فرمت‌های سبک رندر.";
         axes.Add(axis3);
 
@@ -213,7 +213,7 @@ public sealed class CompetitorBenchmarkingEngine : ICompetitorBenchmarkingEngine
                 ? Math.Clamp(Math.Round((c.Domain.EndsWith(".ir") ? 72.0 : 60.0) + (c.HasSchema ? 10.0 : 0.0), 1), 35.0, 95.0)
                 : (c.TechnicalScore ?? 55.0);
         }
-        axis5.GapAnalysis = $"سهم جستجوی مستقیم داخلی (IRN) معادل {iranShare:0.1}٪ ثبت شده است.";
+        axis5.GapAnalysis = $"سهم جستجوی مستقیم داخلی (IRN) معادل {iranShare.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}٪ ثبت شده است.";
         axis5.TacticalCounterAction = "تقویت سیگنال‌های جغرافیایی، تکمیل پروفایل Google Maps و دریافت نظرات مشتریان واقعی.";
         axes.Add(axis5);
 
@@ -232,7 +232,7 @@ public sealed class CompetitorBenchmarkingEngine : ICompetitorBenchmarkingEngine
                 ? Math.Clamp(Math.Round((c.TechnicalScore ?? 50.0) * 0.8 + (c.HasSchema ? 16.0 : 0.0), 1), 30.0, 96.0)
                 : (c.TechnicalScore ?? 55.0);
         }
-        axis6.GapAnalysis = $"نرخ کلیک میانگین فعلی {ctrPct:0.2}٪ است.";
+        axis6.GapAnalysis = $"نرخ کلیک میانگین فعلی {ctrPct.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}٪ است.";
         axis6.TacticalCounterAction = "تزریق اسکیماهای Product و FAQPage در صفحات اصلی و بازنویسی عنوان‌های جذاب با ذکر مزیت رقابتی.";
         axes.Add(axis6);
 

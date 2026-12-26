@@ -8,6 +8,7 @@
     var alarms = ViewBag.ActiveAlarms as IReadOnlyList<Faradid.Core.Models.SeoAlertLog> ?? Array.Empty<Faradid.Core.Models.SeoAlertLog>();
     var unackAlarms = alarms.Where(a => !a.IsAcknowledged).ToList();
     var isGscConnected = ViewBag.IsGscConnected as bool? ?? false;
+    var isAdmin = ViewBag.IsAdmin as bool? ?? false;
     var pageSpeed = ViewBag.PageSpeed as Faradid.Core.Models.PageSpeedSummary;
     var urlInspection = ViewBag.UrlInspection as Faradid.Core.Models.UrlInspectionResult;
     var serviceAccountEmail = ViewBag.ServiceAccountEmail as string ?? "indexing-bot@still-manifest-501707-f2.iam.gserviceaccount.com";
@@ -79,7 +80,12 @@
         <!-- Project Summary Card -->
         <div class="col-lg-4">
             <div class="card-faradid p-4 h-100">
-                <h5 class="fw-bold mb-3 border-end border-3 border-danger pe-2">شناسنامه پروژه</h5>
+                <div class="d-flex justify-content-between align-items-center mb-3 gap-2">
+                    <h5 class="fw-bold mb-0 border-end border-3 border-danger pe-2">شناسنامه پروژه</h5>
+                    <button type="button" class="btn btn-sm btn-outline-warning" data-bs-toggle="modal" data-bs-target="#editProjectModal">
+                        ✏️ ویرایش مشخصات
+                    </button>
+                </div>
                 <ul class="list-unstyled small mb-4">
                     <li class="mb-2 d-flex justify-content-between border-bottom border-secondary pb-2">
                         <span class="text-secondary">دامنه وب‌سایت:</span>
@@ -319,7 +325,7 @@
                                         <td>
                                             @if (kw.CurrentRank > 0)
                                             {
-                                                <span class="badge bg-success fs-6">@kw.CurrentRank.ToString("0.1")</span>
+                                                <span class="badge bg-success fs-6" dir="ltr">@kw.CurrentRank.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)</span>
                                             }
                                             else
                                             {
@@ -329,11 +335,11 @@
                                         <td>
                                             @if (kw.Change > 0)
                                             {
-                                                <span class="text-success fw-bold">▲ @kw.Change.ToString("0.1") ارتقا</span>
+                                                <span class="text-success fw-bold">▲ <span dir="ltr">@kw.Change.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)</span> ارتقا</span>
                                             }
                                             else if (kw.Change < 0)
                                             {
-                                                <span class="text-danger fw-bold">▼ @Math.Abs(kw.Change).ToString("0.1") افت</span>
+                                                <span class="text-danger fw-bold">▼ <span dir="ltr">@Math.Abs(kw.Change).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)</span> افت</span>
                                             }
                                             else
                                             {
@@ -590,6 +596,77 @@
                 </table>
             </div>
         }
+    </div>
+</div>
+
+<!-- Edit Project Modal -->
+<div class="modal fade" id="editProjectModal" tabindex="-1" aria-labelledby="editProjectModalLabel" aria-hidden="true" dir="rtl">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content bg-dark text-light border-secondary">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title fw-bold text-warning" id="editProjectModalLabel">✏️ ویرایش مشخصات پروژه (@Model.Domain)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form asp-action="EditProject" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="projectId" value="@Model.Id" />
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نام پروژه / برند *</label>
+                            <input type="text" name="name" value="@Model.Name" class="form-control bg-dark text-light border-secondary" required />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نام کارفرما / شرکت</label>
+                            <input type="text" name="clientName" value="@Model.ClientName" class="form-control bg-dark text-light border-secondary" />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-bold">حوزه تخصصی و فعالیت واقعی سایت</label>
+                            <input type="text" name="industry" value="@Model.Industry" class="form-control bg-dark text-light border-secondary" placeholder="مثال: ساخت گردونه شانس آنلاین، گیمیفیکیشن و افزایش فروش" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">دامنه وب‌سایت @(isAdmin ? "" : "(فقط مدیر کل)")</label>
+                            <input type="text" name="domain" value="@Model.Domain" class="form-control bg-dark text-light border-secondary font-monospace" dir="ltr" @(isAdmin ? "" : "readonly") />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">شماره تماس اختصاصی (اختیاری)</label>
+                            <input type="text" name="contactPhone" value="@Model.ContactPhone" class="form-control bg-dark text-light border-secondary font-monospace" dir="ltr" />
+                        </div>
+                        @if (isAdmin)
+                        {
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold">شناسه کاربری کارفرما (OwnerUsername)</label>
+                                <input type="text" name="ownerUsername" value="@Model.OwnerUsername" class="form-control bg-dark text-light border-secondary font-monospace" dir="ltr" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold">ایمیل کارفرما (OwnerEmail)</label>
+                                <input type="email" name="ownerEmail" value="@Model.OwnerEmail" class="form-control bg-dark text-light border-secondary font-monospace" dir="ltr" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold">مسیر سورس‌کد محلی</label>
+                                <input type="text" name="localSourcePath" value="@Model.LocalSourcePath" class="form-control bg-dark text-light border-secondary font-monospace" dir="ltr" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold">مسیر صدور کارنامه‌ها</label>
+                                <input type="text" name="targetReportPath" value="@Model.TargetReportPath" class="form-control bg-dark text-light border-secondary font-monospace" dir="ltr" />
+                            </div>
+                        }
+                        <div class="col-12">
+                            <label class="form-label small fw-bold">یادداشت استراتژیک</label>
+                            <textarea name="notes" rows="2" class="form-control bg-dark text-light border-secondary">@Model.Notes</textarea>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-bold">دامنه‌های رقیب (هر دامنه در یک خط یا با کاما)</label>
+                            <textarea name="competitorDomainsText" rows="2" class="form-control bg-dark text-light border-secondary font-monospace" dir="ltr">@string.Join("\n", Model.CompetitorDomains ?? new List<string>())</textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
+                    <button type="submit" class="btn btn-warning fw-bold">💾 ذخیره تغییرات پروژه</button>
+                </div>
+            </form>
+        </div>
     </div>
 </div>
 

@@ -200,7 +200,7 @@ public sealed class AiArticleWriter : IAiArticleWriter
         return new GeneratedArticleDraft
         {
             ProjectId = project.Id,
-            Domain = project.Domain,
+            Domain = project.Domain ?? string.Empty,
             Title = title,
             MetaDescription = metaDesc,
             TargetKeyword = keyword,

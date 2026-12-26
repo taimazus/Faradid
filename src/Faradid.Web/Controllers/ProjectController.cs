@@ -565,6 +565,97 @@ public sealed class ProjectController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    public async Task<IActionResult> EditProject(
+        Guid projectId,
+        string name,
+        string? domain,
+        string? clientName,
+        string? industry,
+        string? localSourcePath,
+        string? targetReportPath,
+        string? ownerUsername,
+        string? ownerEmail,
+        string? contactPhone,
+        string? competitorDomainsText,
+        string? notes,
+        [FromServices] ILocalRankTrackerService? localRankTracker = null)
+    {
+        var project = await _repo.GetProjectByIdAsync(projectId);
+        if (project == null) return NotFound();
+        if (!UserAccessHelper.CanAccessProject(User, project))
+        {
+            TempData["ErrorMessage"] = "شما مجوز ویرایش مشخصات این پروژه را ندارید.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            TempData["ErrorMessage"] = "نام پروژه نمی‌تواند خالی باشد.";
+            return RedirectToAction(nameof(Details), new { id = projectId });
+        }
+
+        if (UserAccessHelper.IsAdmin(User) && !string.IsNullOrWhiteSpace(domain))
+        {
+            var normalizedDomain = NormalizeDomain(domain);
+            if (!normalizedDomain.Equals(project.Domain, StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrWhiteSpace(normalizedDomain) || !normalizedDomain.Contains('.'))
+                {
+                    TempData["ErrorMessage"] = "دامنه واردشده معتبر نیست.";
+                    return RedirectToAction(nameof(Details), new { id = projectId });
+                }
+                var existing = await _repo.GetAllProjectsAsync();
+                if (existing.Any(p => p.Id != project.Id && NormalizeDomain(p.Domain).Equals(normalizedDomain, StringComparison.OrdinalIgnoreCase)))
+                {
+                    TempData["ErrorMessage"] = $"دامنه «{normalizedDomain}» قبلاً در پروژه دیگری ثبت شده است.";
+                    return RedirectToAction(nameof(Details), new { id = projectId });
+                }
+                project.Domain = normalizedDomain;
+            }
+        }
+
+        project.Name = name.Trim();
+        project.ClientName = string.IsNullOrWhiteSpace(clientName) ? project.Name : clientName.Trim();
+        project.Industry = industry?.Trim() ?? string.Empty;
+        project.Notes = notes?.Trim() ?? string.Empty;
+        project.ContactPhone = string.IsNullOrWhiteSpace(contactPhone) ? null : contactPhone.Trim();
+        project.CompetitorDomains = ParseCompetitorDomains(competitorDomainsText, project.Domain);
+
+        if (UserAccessHelper.IsAdmin(User))
+        {
+            project.LocalSourcePath = string.IsNullOrWhiteSpace(localSourcePath) ? null : localSourcePath.Trim();
+            if (!string.IsNullOrWhiteSpace(targetReportPath))
+            {
+                project.TargetReportPath = targetReportPath.Trim();
+            }
+            if (!string.IsNullOrWhiteSpace(ownerUsername))
+            {
+                project.OwnerUsername = ownerUsername.Trim().ToLowerInvariant();
+            }
+            if (!string.IsNullOrWhiteSpace(ownerEmail))
+            {
+                project.OwnerEmail = ownerEmail.Trim();
+            }
+        }
+
+        project.UpdatedAtUtc = DateTime.UtcNow;
+        await _repo.SaveProjectAsync(project);
+
+        if (localRankTracker != null)
+        {
+            var cachedRanks = await localRankTracker.GetLocalRanksAsync(project.Id);
+            if (cachedRanks != null && !cachedRanks.IsSyncedFromGsc)
+            {
+                await localRankTracker.RefreshLocalRanksAsync(project);
+            }
+        }
+
+        TempData["SuccessMessage"] = $"مشخصات پروژه «{project.Name}» ({project.Domain}) با موفقیت ذخیره شد.";
+        return RedirectToAction(nameof(Details), new { id = projectId });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> UpdateProjectMeta(Guid projectId, string? competitorDomainsText, string? contactPhone, string? notes)
     {
         var project = await _repo.GetProjectByIdAsync(projectId);

@@ -66,7 +66,7 @@ public sealed class FaradidAiCopilot : IAiCopilotService
         CompetitorBenchmarkReport competitors,
         CodebaseAuditResult? auditResult)
     {
-        var topQueries = string.Join("، ", currentGsc.TopQueries.Take(8).Select(q => $"{q.Key} (کلیک {q.Clicks}، ایمپرشن {q.Impressions}، رتبه {q.Position:0.1})"));
+        var topQueries = string.Join("، ", currentGsc.TopQueries.Take(8).Select(q => $"{q.Key} (کلیک {q.Clicks}، ایمپرشن {q.Impressions}، رتبه {q.Position.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)})"));
         var compList = competitors.Competitors.Count > 0
             ? string.Join("، ", competitors.Competitors.Select(c => $"{c.Domain} (امتیاز فنی {c.TechnicalScore ?? c.DomainAuthority})"))
             : "ثبت‌نشده";
@@ -81,7 +81,7 @@ public sealed class FaradidAiCopilot : IAiCopilotService
   ] (دقیقاً ۴ مقاله پیشنهادی)
 }}
 مشخصات پروژه: نام={project.Name}، دامنه={project.Domain}، صنعت={project.Industry}
-داده‌های سرچ کنسول: کلیک={currentGsc.TotalClicks}، ایمپرشن={currentGsc.TotalImpressions}، CTR={currentGsc.AverageCtr * 100:0.2}%، رتبه میانگین={currentGsc.AveragePosition:0.1}، منبع زنده={currentGsc.IsLiveData}
+داده‌های سرچ کنسول: کلیک={currentGsc.TotalClicks}، ایمپرشن={currentGsc.TotalImpressions}، CTR={(currentGsc.AverageCtr * 100).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}%، رتبه میانگین={currentGsc.AveragePosition.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}، منبع زنده={currentGsc.IsLiveData}
 کوئری‌های برتر: {(string.IsNullOrWhiteSpace(topQueries) ? "ندارد" : topQueries)}
 رقبا: {compList}
 نمره سلامت فنی: {(auditResult?.TechnicalHealthScore.ToString() ?? "نامشخص")}";
@@ -211,7 +211,7 @@ public sealed class FaradidAiCopilot : IAiCopilotService
             .Where(q => q.Position >= 3.0 && q.Position <= 20.0 && q.Impressions >= 20)
             .OrderByDescending(q => q.Impressions)
             .Take(3)
-            .Select(q => $"«{q.Key}» (رتبه {q.Position:0.1} با {q.Impressions:N0} ایمپرشن)")
+            .Select(q => $"«{q.Key}» (رتبه {q.Position.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} با {q.Impressions:N0} ایمپرشن)")
             .ToList();
 
         var opportunityLine = strikingDistance.Count > 0
@@ -296,7 +296,7 @@ public sealed class FaradidAiCopilot : IAiCopilotService
                     UserSearchIntent = isCommercial ? "تراکنشی و تجاری (Commercial / Transactional)" : "اطلاعاتی و تخصصی (Informational / E-E-A-T)",
                     TargetWordCount = 2400 - (i * 150),
                     PriorityScore = Math.Clamp(96 - (i * 4), 78, 98),
-                    StrategicReasoning = $"برگرفته مستقیم از داده‌های سرچ کنسول: کوئری «{q.Key}» دارای {q.Impressions:N0} ایمپرشن و {q.Clicks:N0} کلیک در موقعیت میانگین {q.Position:0.1} است و تقویت محتوایی آن بیشترین بازدهی را دارد.",
+                    StrategicReasoning = $"برگرفته مستقیم از داده‌های سرچ کنسول: کوئری «{q.Key}» دارای {q.Impressions:N0} ایمپرشن و {q.Clicks:N0} کلیک در موقعیت میانگین {q.Position.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} است و تقویت محتوایی آن بیشترین بازدهی را دارد.",
                     ContentPillars = new List<string>
                     {
                         $"پاسخ دقیق به نیاز جستجوکنندگان عبارت «{q.Key}»",
